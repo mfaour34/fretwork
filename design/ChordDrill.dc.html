@@ -46,13 +46,13 @@ a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
 
   <main style="flex: 1; display: flex; flex-wrap: wrap; gap: 36px; align-items: center; justify-content: center; padding: 16px 32px 24px; box-sizing: border-box">
     <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
-    <span style="font-size: 15px; font-weight: 600; color: #F5C870">Put your fingers here</span>
+    <span style="font-size: 15px; font-weight: 600; color: #F5C870">Put your fingers here<sc-if value="{{ isHigh }}" hint-placeholder-val="{{ false }}"><span style="margin-left: 8px; padding: 2px 8px; border-radius: 8px; background: #2A2416; border: 1px solid #5A4723; font-size: 13px">starts at fret {{ baseFret }}</span></sc-if></span>
     <div style="position: relative; width: 240px; height: 262px" role="img" aria-label="{{ diagramLabel }}">
       <sc-for list="{{ fretNums }}" as="fn" hint-placeholder-count="4"><span style="position: absolute; left: 0; top: {{ fn.y }}; width: 16px; margin-top: -9px; text-align: center; font-size: 12px; color: #8A92A3">{{ fn.n }}</span></sc-for>
       <sc-for list="{{ tops }}" as="t" hint-placeholder-count="6">
         <span style="position: absolute; top: 0; left: {{ t.x }}; width: 28px; margin-left: -14px; text-align: center; font-size: 18px; font-weight: 600; line-height: 26px; color: {{ t.color }}">{{ t.mark }}</span>
       </sc-for>
-      <span style="position: absolute; top: 32px; left: 30px; width: 180px; height: 7px; border-radius: 2px; background: #ECEEF2"></span>
+      <span style="position: absolute; top: {{ nutTop }}; left: 30px; width: 180px; height: {{ nutH }}; border-radius: 2px; background: {{ nutBg }}"></span>
       <sc-for list="{{ frets }}" as="f" hint-placeholder-count="4"><span style="position: absolute; left: 30px; width: 180px; height: 2px; top: {{ f.y }}; background: #4A5162"></span></sc-for>
       <sc-for list="{{ strings }}" as="s" hint-placeholder-count="6"><span style="position: absolute; top: 36px; height: 200px; left: {{ s.x }}; width: {{ s.w }}; margin-left: -1px; background: {{ s.color }}"></span></sc-for>
       <sc-for list="{{ dots }}" as="d" hint-placeholder-count="3">
@@ -90,7 +90,7 @@ a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
   </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"heard":{"editor":"enum","options":["clean","string not heard","extra string","other chord"],"default":"string not heard","section":"Prototype"},"stage":{"editor":"enum","options":["String check","Hold","Changes","Mix"],"default":"Mix","section":"Prototype"},"set":{"editor":"enum","options":["A, D, E","Am, C, G","C, G, Am, D"],"default":"Am, C, G","section":"Prototype"},"$preview":{"width":1280,"height":800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"heard":{"editor":"enum","options":["clean","string not heard","extra string","other chord"],"default":"string not heard","section":"Prototype"},"stage":{"editor":"enum","options":["String check","Hold","Changes","Mix"],"default":"Mix","section":"Prototype"},"set":{"editor":"enum","options":["A, D, E","Am, C, G","C, G, Am, D","G, D, Em, C","F5, Bb5, Ab5, Db5"],"default":"Am, C, G","section":"Prototype"},"$preview":{"width":1280,"height":800}}'>
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { wait: true, speed: 1, idx: 0 }; }
   renderVals() {
@@ -118,6 +118,26 @@ class Component extends DCLogic {
         missText: 'Your 2nd finger may lean on the open G string. Come up onto your fingertip.',
         extraText: 'The low E string rang. Start your strum from the A string.',
         wrongName: 'C major 7', wrongText: 'Press your 1st finger down on the B string, fret 1.' },
+      Em: { frets: [0, 2, 2, 0, 0, 0], fingers: [0, 2, 3, 0, 0, 0], miss: 3, third: 3, low: 0,
+        missText: 'Your ring finger may touch the open G string. Come up onto your fingertip.',
+        extraText: 'A note outside Em rang. Check both fingers are on fret 2.',
+        wrongName: 'E major', wrongText: 'Nothing goes on the G string: Em leaves it open.' },
+      F5: { frets: [1, 3, 3, -1, -1, -1], fingers: [1, 3, 4, 0, 0, 0], miss: 2, third: 2, low: 0, power: true,
+        missText: 'Your little finger may not press hard enough. Press just behind fret 3 on the D string.',
+        extraText: 'The thinner strings rang. Let your index finger rest lightly across them to mute them.',
+        wrongName: 'Bb5', wrongText: 'Your index finger slipped to the A string. Put it back on the thickest string, fret 1.' },
+      Bb5: { frets: [-1, 1, 3, 3, -1, -1], fingers: [0, 1, 3, 4, 0, 0], miss: 3, third: 3, low: 1, power: true,
+        missText: 'Your little finger may not press hard enough. Press just behind fret 3 on the G string.',
+        extraText: 'The thickest string rang. Touch it lightly with the tip of your index finger to mute it.',
+        wrongName: 'F5', wrongText: 'Move the whole shape one string thinner: index finger on the A string, fret 1.' },
+      Ab5: { frets: [4, 6, 6, -1, -1, -1], fingers: [1, 3, 4, 0, 0, 0], miss: 2, third: 2, low: 0, power: true,
+        missText: 'Your little finger may not press hard enough. Press just behind fret 6 on the D string.',
+        extraText: 'The thinner strings rang. Let your index finger rest lightly across them to mute them.',
+        wrongName: 'F5', wrongText: 'Keep the shape and slide your hand up to fret 4.' },
+      Db5: { frets: [-1, 4, 6, 6, -1, -1], fingers: [0, 1, 3, 4, 0, 0], miss: 3, third: 3, low: 1, power: true,
+        missText: 'Your little finger may not press hard enough. Press just behind fret 6 on the G string.',
+        extraText: 'The thickest string rang. Touch it lightly with the tip of your index finger to mute it.',
+        wrongName: 'Bb5', wrongText: 'Keep the shape and slide your hand up to fret 4.' },
       G: { frets: [3, 2, 0, 0, 0, 3], fingers: [2, 1, 0, 0, 0, 3], miss: 2, third: 5, low: 0,
         missText: 'Your 1st finger may touch the open D string. Arch it more.',
         extraText: 'A note outside G rang. Check your 2nd finger is on the low E, fret 3.',
@@ -164,10 +184,12 @@ class Component extends DCLogic {
     const bad = (s) => s === 'miss' || s === 'extra';
     const tops = ch.frets.map((f, i) => ({ x: sx(i) + 'px', mark: status[i] === 'miss' ? '?' : (status[i] === 'extra' ? '!' : (f < 0 ? '×' : (f === 0 ? '○' : ''))), color: bad(status[i]) ? rose : (f < 0 ? '#8A92A3' : cyan) }));
     const strings = ch.frets.map((f, i) => ({ x: sx(i) + 'px', w: bad(status[i]) ? '4px' : '2px', color: bad(status[i]) ? rose : (status[i] === 'ok' ? '#7FA9B3' : '#5A6172') }));
+    const fretted = ch.frets.filter((f) => f > 0);
+    const base = Math.max(0, ...fretted) > 4 ? Math.min(...fretted) : 1;
     const frets = [1, 2, 3, 4].map((k) => ({ y: (36 + k * 50) + 'px' }));
-    const fretNums = [1, 2, 3, 4].map((k) => ({ n: String(k), y: (36 + (k - 0.5) * 50) + 'px' }));
+    const fretNums = [1, 2, 3, 4].map((k) => ({ n: String(base + k - 1), y: (36 + (k - 0.5) * 50) + 'px' }));
     const dots = [];
-    ch.frets.forEach((f, i) => { if (f > 0) { const b = status[i] === 'miss'; dots.push({ x: sx(i) + 'px', y: (36 + (f - 0.5) * 50) + 'px', finger: String(ch.fingers[i]), bg: b ? '#101217' : cyan, ring: b ? rose : cyan, fg: b ? '#FF9DAE' : '#0E2A30' }); } });
+    ch.frets.forEach((f, i) => { if (f > 0) { const b = status[i] === 'miss'; dots.push({ x: sx(i) + 'px', y: (36 + (f - base + 0.5) * 50) + 'px', finger: String(ch.fingers[i]), bg: b ? '#101217' : cyan, ring: b ? rose : cyan, fg: b ? '#FF9DAE' : '#0E2A30' }); } });
     const names = ['E', 'A', 'D', 'G', 'B', 'E'].map((n, i) => ({ name: n, x: sx(i) + 'px' }));
 
     let fb;
@@ -183,7 +205,9 @@ class Component extends DCLogic {
       laneLabel: 'Chord lane with the fret to press on each string. Now: ' + name + ', frets ' + ch.frets.map((f) => f < 0 ? 'x' : f).join(' ') + ' from low E to high E. Coming up: ' + [at(1), at(2), at(3)].join(', ') + '.',
       isClean: clean,
       tops, strings, frets, fretNums, dots, names,
-      diagramLabel: name + ' chord diagram. ' + fb.t,
+      isHigh: base > 1, baseFret: String(base),
+      nutTop: base > 1 ? '35px' : '32px', nutH: base > 1 ? '2px' : '7px', nutBg: base > 1 ? '#4A5162' : '#ECEEF2',
+      diagramLabel: name + ' chord diagram' + (base > 1 ? ', starting at fret ' + base : '') + '. ' + fb.t,
       nextName: at(1),
       skip: () => this.setState({ idx: this.state.idx + 1 }),
       fbTitle: fb.t, fbText: fb.x, fbIcon: fb.icon, fbDot: fb.dot, fbBg: fb.bg, fbRing: fb.ring,

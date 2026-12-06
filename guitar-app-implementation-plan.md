@@ -106,6 +106,28 @@ interface ChordProgress { name: string; bestPerMinute: number; cleanRate: number
 
 The chord library starts with the data already checked in the design (A, D, E, Am, C, G), then adds Em and Dm. The order of the chord path is A, D, E, Em, Am, Dm, C, G.
 
+**Added 7 December 2026 (owner request), on top of the path above:**
+
+1. **"First four" set, key of G: G, D, Em, C.** These are offered as a ready-made drill set ("G, D, Em, C") for the classic four-chord songs. G, D and C already exist; Em is 0 2 2 0 0 0, with the middle finger on the A string and the ring finger on the D string, both at fret 2.
+
+2. **Power chords**, a new chord path stage after the open chords. Frets are listed from the thickest string to the thinnest; × = don't play.
+
+   | Chord | Frets | Fingers |
+   |---|---|---|
+   | F5 | 1 3 3 × × × | index on the thickest string, fret 1; ring and little on fret 3 |
+   | Bb5 | × 1 3 3 × × | same shape, one string thinner (index on the A string) |
+   | Ab5 | 4 6 6 × × × | the F5 shape slid up to fret 4 |
+   | Db5 | × 4 6 6 × × | the Bb5 shape slid up to fret 4 |
+
+   - **Drill set:** "F5, Bb5, Ab5, Db5". It's the chord set the owner wants from the *Smells Like Teen Spirit* lesson. The song itself is copyrighted: the app teaches these shapes and changes. To play the song, the owner imports their own Guitar Pro file.
+   - **Detection:** a power chord has only the root and fifth, so it has no major/minor third. Check that the 2–3 expected notes are heard, and that the other strings stay quiet (the "extra string" check).
+   - **Tips:**
+     - Mute the unused strings with the underside of the index finger.
+     - Palm muting.
+     - "Keep the shape, slide the hand" for the moves between fret 1 and fret 4.
+   - **Design:** the chord box needs a starting-fret label ("fret 4") for shapes that don't start at the nut. The chord drill and one-minute changes work as they are.
+   - **Milestone:** M3. Add the shapes to the chord library and the "power chords" stage to the Chords path screen.
+
 ---
 
 ## 4. Milestones

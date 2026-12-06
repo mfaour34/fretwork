@@ -52,6 +52,24 @@ a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
       </div>
     </div>
 
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 14px">
+      <span style="font-size: 14px; color: #A6ADBB">Power chords · after the open chords</span>
+      <div style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center">
+        <sc-for list="{{ power }}" as="c" hint-placeholder-count="4">
+          <a href="ChordDrill.dc.html" aria-label="{{ c.label }}" style="width: 76px; height: 76px; border-radius: 18px; display: flex; align-items: center; justify-content: center; background: #1B1F28; border: 3px solid #2A2F3B; box-sizing: border-box; color: #ECEEF2; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600; opacity: 0.6">{{ c.name }}</a>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 12px">
+      <span style="font-size: 14px; color: #A6ADBB">Ready-made sets</span>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center">
+        <sc-for list="{{ sets }}" as="s" hint-placeholder-count="2">
+          <a href="ChordDrill.dc.html" style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 18px; border-radius: 14px; border: 1px solid #3A4050; background: #15181F; color: #ECEEF2; text-align: left"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 18px">{{ s.chords }}</span><span style="font-size: 13px; color: #A6ADBB">{{ s.note }}</span></a>
+        </sc-for>
+      </div>
+    </div>
+
     <div style="display: flex; flex-direction: column; align-items: center; gap: 16px">
       <button type="button" onClick="{{ togglePick }}" aria-expanded="{{ picking }}" style="background: none; border: none; color: #F5B544; font: inherit; font-weight: 500; cursor: pointer; min-height: 44px">{{ pickLabel }}</button>
       <sc-if value="{{ picking }}" hint-placeholder-val="{{ false }}">
@@ -82,7 +100,7 @@ class Component extends DCLogic {
       op: s[1] === 'lock' ? '0.45' : '1'
     }));
     const sel = this.state.sel;
-    const picks = ['A', 'D', 'E', 'Em', 'Am', 'Dm', 'C', 'G'].map((n) => {
+    const picks = ['A', 'D', 'E', 'Em', 'Am', 'Dm', 'C', 'G', 'F5', 'Bb5', 'Ab5', 'Db5'].map((n) => {
       const on = sel.indexOf(n) >= 0;
       return { name: n, on, ring: on ? '#F5B544' : '#3A4050', bg: on ? '#2A2416' : 'transparent', fg: on ? '#F5C870' : '#ECEEF2',
         toggle: () => { if (on) this.setState({ sel: sel.filter((x) => x !== n) }); else if (sel.length < 4) this.setState({ sel: sel.concat([n]) }); } };
@@ -90,6 +108,8 @@ class Component extends DCLogic {
     const picking = this.state.picking;
     return {
       path, picks, picking,
+      power: ['F5', 'Bb5', 'Ab5', 'Db5'].map((n) => ({ name: n, label: n + ' power chord, unlocks after the open chords' })),
+      sets: [{ chords: 'G, D, Em, C', note: 'The first four · key of G' }, { chords: 'F5, Bb5, Ab5, Db5', note: 'Power chords · Smells Like Teen Spirit' }],
       pickLabel: picking ? 'Close' : 'Pick my own chords',
       togglePick: () => this.setState({ picking: !picking }),
       startLabel: 'Repeat ' + (sel.length ? sel.join(', ') : 'chords') + ' until I stop'
