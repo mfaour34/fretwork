@@ -1,0 +1,14 @@
+node_modules/
+out/
+dist/
+release/
+coverage/
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+# throwaway test output
+spikes/*/recordings/selftest*
+test-results/
+playwright-report/

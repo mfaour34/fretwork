@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spike 3 · Clock alignment</title>
+<style>
+  :root { --bg:#101217; --surface:#1B1F28; --line:#2A2F3B; --text:#ECEEF2; --muted:#A6ADBB; --amber:#F5B544; --cyan:#56D4E8; --rose:#FF7A90; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; display: flex; flex-direction: column; gap: 24px; }
+  h1 { margin: 0; font-size: 30px; } h2 { margin: 0 0 12px; font-size: 19px; } h3 { margin: 0; font-size: 16px; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
+  p { margin: 0 0 10px; color: var(--muted); } p b, li b { color: var(--text); }
+  ul { margin: 0 0 10px; padding-left: 20px; color: var(--muted); }
+  button { font: inherit; font-weight: 600; height: 44px; padding: 0 18px; border-radius: 10px; border: none; background: var(--amber); color: #1A1405; cursor: pointer; }
+  button.secondary { background: none; border: 1px solid #3A4050; color: var(--text); font-weight: 500; }
+  button:disabled { opacity: .45; cursor: default; }
+  select, input { font: inherit; background: #15181F; color: var(--text); border: 1px solid #3A4050; border-radius: 8px; padding: 8px 10px; }
+  table { width: 100%; border-collapse: collapse; } td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .meter { position: relative; height: 14px; width: 220px; border-radius: 7px; background: #262B36; overflow: hidden; }
+  .meter > span { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 5px; background: var(--cyan); width: 0; }
+  .meter.clip > span { background: var(--rose); }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
+  .card header { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .ok { color: var(--cyan); } .warn { color: var(--amber); } .bad { color: var(--rose); }
+  .verdicts { margin: 10px 0 0; padding: 0; list-style: none; } .verdicts li { margin: 4px 0; padding-left: 16px; position: relative; }
+  .verdicts li::before { content: ''; position: absolute; left: 0; top: 9px; width: 8px; height: 8px; border-radius: 4px; background: currentColor; }
+  canvas { width: 100%; height: 160px; background: #15181F; border-radius: 8px; margin-top: 10px; display: block; }
+  code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #C9CED8; }
+  #stage { display: none; text-align: center; padding: 24px; border: 1px solid var(--line); border-radius: 14px; margin-top: 14px; }
+  #stage.on { display: block; }
+  #stageBig { font-size: 44px; font-weight: 700; }
+  #stageSub { color: var(--muted); margin-top: 4px; }
+  .dots { display: flex; gap: 14px; justify-content: center; margin: 18px 0 6px; }
+  .dots span { width: 26px; height: 26px; border-radius: 13px; background: #262B36; transition: background 40ms; }
+  .dots span.on { background: var(--amber); }
+  /* alphaTab needs somewhere to lay the song out, but nobody needs to read it: keep it off screen. */
+  #score { position: absolute; left: -10000px; top: 0; width: 900px; height: 200px; overflow: hidden; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Spike 3 · Clock alignment</h1>
+    <p>Plays a metronome, records your inputs and measures how evenly the sounds you make line up with the clicks. Everything is saved to <code>spikes/03-clock/recordings/</code>.</p>
+  </div>
+
+  <section>
+    <h2>1. Inputs</h2>
+    <p>LT25 plugged in by USB and switched on, clean preset. Chrome will ask for microphone access: click <b>Allow</b>.</p>
+    <div class="row"><button id="btnList">Allow access and list inputs</button><span id="listStatus"></span></div>
+    <table id="devTable" hidden><thead><tr><th>Use</th><th>Input</th><th>Role</th></tr></thead><tbody></tbody></table>
+    <div class="row" style="margin-top:12px"><button id="btnOpen" disabled>Open selected inputs</button></div>
+    <div id="openList"></div>
+    <p id="ctxInfo" style="margin-top:12px"></p>
+  </section>
+
+  <section>
+    <h2>2. Speaker test (about 1 minute, you don't play)</h2>
+    <p>This measures the computer on its own: the microphone listens to the metronome coming out of the speakers. First alphaTab's metronome for 30 seconds, then our own for 30 seconds.</p>
+    <ul>
+      <li><b>Use speakers, not headphones,</b> at a normal volume, with the microphone within about half a metre of a speaker. Only have headphones? Press one earcup against the microphone.</li>
+      <li>Rest your hand on the strings so nothing rings, and keep the room quiet.</li>
+    </ul>
+    <div class="row"><button id="btnLoop" disabled>Start the speaker test</button><span id="loopStatus"></span></div>
+  </section>
+
+  <section>
+    <h2>3. Play along (2 minutes)</h2>
+    <p>This measures the whole chain with you playing: amp and microphone at the same time.</p>
+    <ul>
+      <li><b>Put headphones on</b>, so the microphone hears only the guitar. Microphone about 30 cm from the guitar.</li>
+      <li>Lay your fretting hand lightly across all six strings so they can't ring. Then <b>strum down once on every click</b>: a short, sharp "chk".</li>
+      <li>The first two bars are for listening only. Start strumming when the screen says <b>Play</b>.</li>
+    </ul>
+    <div class="row">
+      <label>Tempo <select id="selBpm"><option>60</option><option selected>80</option><option>100</option></select> bpm</label>
+      <label>Length <select id="selLen"><option value="60">1 minute</option><option value="120" selected>2 minutes</option></select></label>
+      <label>Metronome <select id="selMet"><option value="alphatab" selected>alphaTab</option><option value="own">Our own (for comparison)</option></select></label>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="btnPlay" disabled>Start playing along</button><button id="btnStop" class="secondary" disabled>Stop</button><span id="playStatus"></span></div>
+    <div id="stage"><div id="stageBig">Listen</div><div class="dots"><span></span><span></span><span></span><span></span></div><div id="stageSub"></div></div>
+  </section>
+
+  <section>
+    <h2>4. Results</h2>
+    <p id="noResults">Results appear here after each test. Each test is saved automatically.</p>
+    <div id="results"></div>
+  </section>
+</main>
+<div id="score" aria-hidden="true"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

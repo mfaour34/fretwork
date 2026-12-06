@@ -1,0 +1,313 @@
+{
+  "savedAt": "2026-12-06T20:06:40.962Z",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "audioContext": {
+    "sampleRate": 48000,
+    "baseLatencyMs": 7,
+    "outputLatencyMs": 37
+  },
+  "requestedConstraints": {
+    "echoCancellation": false,
+    "noiseSuppression": false,
+    "autoGainControl": false,
+    "voiceIsolation": false,
+    "channelCount": {
+      "ideal": 2
+    }
+  },
+  "inputs": [
+    {
+      "label": "Speakerphone (Brio 300) (046d:0942)",
+      "role": "mic",
+      "settings": {
+        "autoGainControl": false,
+        "channelCount": 2,
+        "deviceId": "bdea2df24c849fd31b70bf8dddb4f347d83a2e0f0cc64ace314a28d52e29710f",
+        "echoCancellation": false,
+        "groupId": "6da5a80de34aa88b9dd4cd9496f51fdc7f328e29e0fd86f64254fd19dcaecbad",
+        "latency": 0.01,
+        "noiseSuppression": false,
+        "sampleRate": 48000,
+        "sampleSize": 16,
+        "voiceIsolation": false
+      },
+      "capabilities": {
+        "autoGainControl": [
+          true,
+          false
+        ],
+        "channelCount": {
+          "max": 2,
+          "min": 1
+        },
+        "deviceId": "bdea2df24c849fd31b70bf8dddb4f347d83a2e0f0cc64ace314a28d52e29710f",
+        "echoCancellation": [
+          true,
+          false,
+          "remote-only",
+          "all"
+        ],
+        "groupId": "6da5a80de34aa88b9dd4cd9496f51fdc7f328e29e0fd86f64254fd19dcaecbad",
+        "latency": {
+          "max": 0.01,
+          "min": 0.01
+        },
+        "noiseSuppression": [
+          true,
+          false
+        ],
+        "sampleRate": {
+          "max": 48000,
+          "min": 48000
+        },
+        "sampleSize": {
+          "max": 16,
+          "min": 16
+        },
+        "voiceIsolation": [
+          false
+        ]
+      },
+      "constraintsApplied": {
+        "autoGainControl": false,
+        "channelCount": 2,
+        "deviceId": {
+          "exact": "bdea2df24c849fd31b70bf8dddb4f347d83a2e0f0cc64ace314a28d52e29710f"
+        },
+        "echoCancellation": false,
+        "noiseSuppression": false,
+        "voiceIsolation": false
+      }
+    },
+    {
+      "label": "Internal AUX Jack (Mustang LT 25) (1ed8:0037)",
+      "role": "amp",
+      "settings": {
+        "autoGainControl": false,
+        "channelCount": 2,
+        "deviceId": "fd32c23a1b788322bb3e4c3edfb8a9176bda0052b664131cceb0c069aebef4cf",
+        "echoCancellation": false,
+        "groupId": "784af7f1178c3bac6c4bb3d5787c867ab956cc9a9953cb331ac3df8dc27fd9c7",
+        "latency": 0.01,
+        "noiseSuppression": false,
+        "sampleRate": 48000,
+        "sampleSize": 16,
+        "voiceIsolation": false
+      },
+      "capabilities": {
+        "autoGainControl": [
+          true,
+          false
+        ],
+        "channelCount": {
+          "max": 2,
+          "min": 1
+        },
+        "deviceId": "fd32c23a1b788322bb3e4c3edfb8a9176bda0052b664131cceb0c069aebef4cf",
+        "echoCancellation": [
+          true,
+          false,
+          "remote-only",
+          "all"
+        ],
+        "groupId": "784af7f1178c3bac6c4bb3d5787c867ab956cc9a9953cb331ac3df8dc27fd9c7",
+        "latency": {
+          "max": 0.01,
+          "min": 0.01
+        },
+        "noiseSuppression": [
+          true,
+          false
+        ],
+        "sampleRate": {
+          "max": 48000,
+          "min": 48000
+        },
+        "sampleSize": {
+          "max": 16,
+          "min": 16
+        },
+        "voiceIsolation": [
+          false
+        ]
+      },
+      "constraintsApplied": {
+        "autoGainControl": false,
+        "channelCount": 2,
+        "deviceId": {
+          "exact": "fd32c23a1b788322bb3e4c3edfb8a9176bda0052b664131cceb0c069aebef4cf"
+        },
+        "echoCancellation": false,
+        "noiseSuppression": false,
+        "voiceIsolation": false
+      }
+    }
+  ],
+  "answers": {
+    "ampSpeakerStaysOn": null,
+    "ampIsPlaybackDevice": null,
+    "notes": ""
+  },
+  "takes": {
+    "amp-silence": {
+      "take": "amp-silence",
+      "recordedAt": "2026-12-06T20:04:48.763Z",
+      "devices": [
+        {
+          "role": "amp",
+          "label": "Internal AUX Jack (Mustang LT 25) (1ed8:0037)",
+          "file": "amp-silence--amp.wav",
+          "analysis": {
+            "seconds": 5.03,
+            "channels": 2,
+            "peakDb": -90.3,
+            "rmsDb": -93.3,
+            "clippedSamples": 0,
+            "stereo": {
+              "correlation": 1,
+              "leftMinusRightDb": 0,
+              "identical": true
+            },
+            "envHopMs": 5,
+            "noiseFloorDb": -93.5,
+            "onsetsMs": [],
+            "notes": [],
+            "startTime": 29.261333333333333
+          }
+        }
+      ]
+    },
+    "amp-clean": {
+      "take": "amp-clean",
+      "recordedAt": "2026-12-06T20:06:01.006Z",
+      "devices": [
+        {
+          "role": "amp",
+          "label": "Internal AUX Jack (Mustang LT 25) (1ed8:0037)",
+          "file": "amp-clean--amp.wav",
+          "analysis": {
+            "seconds": 12.13,
+            "channels": 2,
+            "peakDb": -37.9,
+            "rmsDb": -51.8,
+            "clippedSamples": 0,
+            "stereo": {
+              "correlation": 1,
+              "leftMinusRightDb": 0,
+              "identical": true
+            },
+            "envHopMs": 5,
+            "noiseFloorDb": -93,
+            "onsetsMs": [
+              1375,
+              3975,
+              6680,
+              9150
+            ],
+            "notes": [
+              {
+                "atMs": 1375,
+                "pitchHz": 82.9,
+                "noteName": "E2 +9c",
+                "fundamentalVs2ndDb": -4.7,
+                "ringToNoiseMs": 2570,
+                "reachedNoise": false
+              },
+              {
+                "atMs": 3975,
+                "pitchHz": 82.6,
+                "noteName": "E2 +4c",
+                "fundamentalVs2ndDb": -10.4,
+                "ringToNoiseMs": 2680,
+                "reachedNoise": false
+              },
+              {
+                "atMs": 6680,
+                "pitchHz": 82.1,
+                "noteName": "E2 -6c",
+                "fundamentalVs2ndDb": -9.3,
+                "ringToNoiseMs": 2445,
+                "reachedNoise": false
+              },
+              {
+                "atMs": 9150,
+                "pitchHz": 82.5,
+                "noteName": "E2 +2c",
+                "fundamentalVs2ndDb": -6.4,
+                "ringToNoiseMs": 2935,
+                "reachedNoise": false
+              }
+            ],
+            "startTime": 94.29066666666667
+          }
+        }
+      ]
+    },
+    "amp-reverb": {
+      "take": "amp-reverb",
+      "recordedAt": "2026-12-06T20:06:33.742Z",
+      "devices": [
+        {
+          "role": "amp",
+          "label": "Internal AUX Jack (Mustang LT 25) (1ed8:0037)",
+          "file": "amp-reverb--amp.wav",
+          "analysis": {
+            "seconds": 12.11,
+            "channels": 2,
+            "peakDb": -23.6,
+            "rmsDb": -35.5,
+            "clippedSamples": 0,
+            "stereo": {
+              "correlation": 1,
+              "leftMinusRightDb": 0,
+              "identical": true
+            },
+            "envHopMs": 5,
+            "noiseFloorDb": -79.6,
+            "onsetsMs": [
+              775,
+              1215,
+              4535,
+              7660
+            ],
+            "notes": [
+              {
+                "atMs": 775,
+                "pitchHz": 163.3,
+                "noteName": "E3 -16c",
+                "fundamentalVs2ndDb": -4.4,
+                "ringToNoiseMs": 95,
+                "reachedNoise": true
+              },
+              {
+                "atMs": 1215,
+                "pitchHz": 82.3,
+                "noteName": "E2 -3c",
+                "fundamentalVs2ndDb": 3.5,
+                "ringToNoiseMs": 3105,
+                "reachedNoise": false
+              },
+              {
+                "atMs": 4535,
+                "pitchHz": 82,
+                "noteName": "E2 -8c",
+                "fundamentalVs2ndDb": -1.3,
+                "ringToNoiseMs": 2930,
+                "reachedNoise": false
+              },
+              {
+                "atMs": 7660,
+                "pitchHz": 81.7,
+                "noteName": "E2 -14c",
+                "fundamentalVs2ndDb": -5.3,
+                "ringToNoiseMs": 3230,
+                "reachedNoise": true
+              }
+            ],
+            "startTime": 127.05866666666667
+          }
+        }
+      ]
+    }
+  }
+}

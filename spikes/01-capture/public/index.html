@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spike 1 · Amp and mic capture</title>
+<style>
+  :root { --bg:#101217; --surface:#1B1F28; --line:#2A2F3B; --text:#ECEEF2; --muted:#A6ADBB; --amber:#F5B544; --cyan:#56D4E8; --rose:#FF7A90; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; display: flex; flex-direction: column; gap: 24px; }
+  h1 { margin: 0; font-size: 30px; } h2 { margin: 0 0 12px; font-size: 19px; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
+  p { margin: 0 0 10px; color: var(--muted); }
+  button { font: inherit; font-weight: 600; height: 44px; padding: 0 18px; border-radius: 10px; border: none; background: var(--amber); color: #1A1405; cursor: pointer; }
+  button.secondary { background: none; border: 1px solid #3A4050; color: var(--text); font-weight: 500; }
+  button:disabled { opacity: .45; cursor: default; }
+  select, input[type=text], textarea { font: inherit; background: #15181F; color: var(--text); border: 1px solid #3A4050; border-radius: 8px; padding: 8px 10px; }
+  table { width: 100%; border-collapse: collapse; } td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .meter { position: relative; height: 14px; width: 220px; border-radius: 7px; background: #262B36; overflow: hidden; }
+  .meter > span { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 5px; background: var(--cyan); width: 0; }
+  .meter.clip > span { background: var(--rose); }
+  .take { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 12px; }
+  .take header { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .take h3 { margin: 0; font-size: 16px; }
+  .result { margin-top: 10px; font-size: 14px; color: var(--muted); white-space: pre-wrap; }
+  .result b { color: var(--text); }
+  canvas { width: 100%; height: 120px; background: #15181F; border-radius: 8px; margin-top: 10px; }
+  code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #C9CED8; }
+  pre { background: #15181F; padding: 10px; border-radius: 8px; overflow-x: auto; max-height: 220px; }
+  .ok { color: var(--cyan); } .warn { color: var(--amber); } .bad { color: var(--rose); }
+  label.q { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Spike 1 · Amp and microphone capture</h1>
+    <p>Records the Mustang LT25 (USB) and a microphone with speech processing switched off, then measures what came in. Everything is saved to <code>spikes/01-capture/recordings/</code>.</p>
+  </div>
+
+  <section>
+    <h2>1. Find your inputs</h2>
+    <p>Plug in the LT25 with the USB cable and switch it on. Chrome will ask for microphone access: click <b>Allow</b>.</p>
+    <div class="row"><button id="btnList">Allow access and list inputs</button><span id="listStatus"></span></div>
+    <table id="devTable" hidden>
+      <thead><tr><th>Use</th><th>Input</th><th>Role</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="row" style="margin-top:12px"><button id="btnOpen" disabled>Open selected inputs</button></div>
+  </section>
+
+  <section id="openSection" hidden>
+    <h2>2. What Chrome gave us</h2>
+    <p>Strum and watch the meters. The input that moves is your guitar. Settings show what Chrome actually applied.</p>
+    <div id="openList"></div>
+    <p id="ctxInfo" style="margin-top:12px"></p>
+  </section>
+
+  <section id="takesSection" hidden>
+    <h2>3. Record the takes</h2>
+    <p>Do them in order. Each one records for a fixed time, counts in first, and saves automatically.</p>
+    <div id="takes"></div>
+  </section>
+
+  <section id="questionsSection" hidden>
+    <h2>4. Three quick questions</h2>
+    <label class="q"><input type="radio" name="speaker" value="yes"> The amp's own speaker kept playing while USB was recording</label>
+    <label class="q"><input type="radio" name="speaker" value="no"> The amp's speaker went quiet while USB was recording</label>
+    <label class="q"><input type="radio" name="speaker" value="unsure"> Not sure</label>
+    <p style="margin-top:12px">Does "Mustang LT25" (or similar) also appear as a <b>playback</b> device in Windows Settings › Sound › Output?</p>
+    <div class="row"><select id="qPlayback"><option value="">Choose…</option><option>yes</option><option>no</option><option>didn't check</option></select></div>
+    <p style="margin-top:12px">Anything else you noticed (preset names used, mic type, room noise…)</p>
+    <textarea id="qNotes" rows="3" style="width:100%"></textarea>
+    <div class="row" style="margin-top:14px"><button id="btnReport">Save report</button><span id="reportStatus"></span></div>
+  </section>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
