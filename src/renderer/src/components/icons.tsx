@@ -58,3 +58,40 @@ export function CheckIcon() {
     </svg>
   );
 }
+
+/** Setup step 1: the amp card. */
+export function AmpIcon() {
+  return (
+    <svg
+      width="56"
+      height="56"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="var(--color-amber)"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
+      <rect x="2" y="5" width="20" height="15" rx="2" />
+      <circle cx="12" cy="13" r="4.5" />
+      <path d="M5 8h2M17 8h2" />
+    </svg>
+  );
+}
+
+/** Setup step 1: the microphone card. */
+export function MicIcon() {
+  return (
+    <svg
+      width="56"
+      height="56"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="var(--color-amber)"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 11a7 7 0 0014 0M12 18v4M8 22h8" />
+    </svg>
+  );
+}

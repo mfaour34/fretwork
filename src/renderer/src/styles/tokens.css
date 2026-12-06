@@ -28,6 +28,8 @@
   --color-amber-ground: #2a2416;
   --color-amber-line: #5a4723;
   --color-on-amber: #1a1405;
+  /* Body text on an amber ground (Setup.dc.html problem boxes) */
+  --color-amber-text: #e8d9b8;
 
   /* Cyan: hit, in tune, ready */
   --color-cyan: #56d4e8;

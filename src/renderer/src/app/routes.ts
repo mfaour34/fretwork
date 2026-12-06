@@ -62,3 +62,12 @@ export function navSection(id: ScreenId): ScreenId {
       return id;
   }
 }
+
+/** Setup, started in microphone mode (offered when the amp is unplugged). */
+export const SETUP_MIC_HREF = '#/setup?input=mic';
+
+/** The `?key=value` options after a screen in the hash ("#/setup?input=mic"). */
+export function hashParams(hash: string): URLSearchParams {
+  const q = hash.indexOf('?');
+  return new URLSearchParams(q < 0 ? '' : hash.slice(q + 1));
+}

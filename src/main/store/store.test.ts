@@ -390,11 +390,23 @@ describe('Store updates', () => {
     expect((await store.readGlobal('devices')).inputs).toHaveLength(1);
   });
 
-  it('replaces an input with the same device id', async () => {
+  it('replaces an input with the same device id and output', async () => {
     const store = makeStore();
     await store.saveInput(device);
     const devices = await store.saveInput({ ...device, latencyMs: 20 });
     expect(devices.inputs).toEqual([{ ...device, latencyMs: 20 }]);
+  });
+
+  it('keeps one calibration per output for the same device, the newest last', async () => {
+    const store = makeStore();
+    const other = device.output === 'headphones' ? 'speakers' : 'headphones';
+    await store.saveInput(device);
+    await store.saveInput({ ...device, output: other, latencyMs: 90 });
+    const devices = await store.saveInput({ ...device, latencyMs: 25 });
+    expect(devices.inputs).toEqual([
+      { ...device, output: other, latencyMs: 90 },
+      { ...device, latencyMs: 25 },
+    ]);
   });
 
   it('refuses an update that produces a malformed document', async () => {

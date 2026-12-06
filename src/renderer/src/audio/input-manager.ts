@@ -1,0 +1,378 @@
+// The input manager: which input this PC uses, opening and closing it, and what happens
+// when devices come and go. One instance for the whole app (`inputManager`); React reads
+// it through the hooks in useInput.ts.
+
+import type { InputProfile } from '../../../shared/model';
+import type { DevicesDoc } from '../../../shared/store-types';
+import type { DetectorEvent } from './dsp/detector';
+import {
+  type DeviceRecord,
+  type InputCandidate,
+  type InputKind,
+  findSavedDevice,
+  friendlyName,
+  inputCandidates,
+} from './dsp/devices';
+import { type EventListener, type InputPipeline, openInput } from './engine';
+import { LOW_PEAK_DB, recentLoudestDb } from './problems';
+import { INITIAL_STATUS, type InputStatus } from './status';
+
+export interface LiveLevel {
+  /** Peak of the latest ~43 ms, dBFS. */
+  peakDb: number;
+  /** Peak held for half a second, then falling (for the level bar). */
+  heldDb: number;
+  /** Running noise floor, dBFS. */
+  floorDb: number;
+  /** The lowest floor since the input opened (after the first second), dBFS. */
+  quietestFloorDb: number | null;
+  /** Something well above the floor in the last half second. */
+  hearing: boolean;
+  /** Clipped samples in the last 3 seconds. */
+  clipping: boolean;
+}
+
+export const SILENT_LEVEL: LiveLevel = {
+  peakDb: -Infinity,
+  heldDb: -Infinity,
+  floorDb: NaN,
+  quietestFloorDb: null,
+  hearing: false,
+  clipping: false,
+};
+
+/** The input profile in use for a device: the one saved last (devices.json keeps one per output). */
+export function savedProfileFor(doc: DevicesDoc, deviceId: string): InputProfile | null {
+  const matches = doc.inputs.filter((i) => i.deviceId === deviceId);
+  return matches[matches.length - 1] ?? null;
+}
+
+function errorName(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'name' in error
+    ? String((error as { name: unknown }).name)
+    : '';
+}
+
+async function audioInputs(): Promise<DeviceRecord[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  const all = await navigator.mediaDevices.enumerateDevices();
+  return all.filter((d) => d.kind === 'audioinput');
+}
+
+class InputManager {
+  private status: InputStatus = INITIAL_STATUS;
+  private level: LiveLevel = SILENT_LEVEL;
+  private readonly statusListeners = new Set<() => void>();
+  private readonly levelListeners = new Set<() => void>();
+  private readonly eventListeners = new Set<EventListener>();
+  private pipeline: InputPipeline | null = null;
+  private unlisten: (() => void) | null = null;
+  private doc: DevicesDoc | null = null;
+  private started = false;
+  private generation = 0;
+  // Level tracking
+  private strumPeaks: number[] = [];
+  private heldAt = 0;
+  private hearingUntil = 0;
+  private clipUntil = 0;
+  private openedAt = 0;
+
+  // ---------------------------------------------------------------- subscriptions
+
+  getStatus = (): InputStatus => this.status;
+  getLevel = (): LiveLevel => this.level;
+
+  subscribeStatus = (fn: () => void): (() => void) => {
+    this.statusListeners.add(fn);
+    return () => this.statusListeners.delete(fn);
+  };
+
+  subscribeLevel = (fn: () => void): (() => void) => {
+    this.levelListeners.add(fn);
+    return () => this.levelListeners.delete(fn);
+  };
+
+  /** Detector events (levels, onsets, tails) of whichever input is open. */
+  listen(fn: EventListener): () => void {
+    this.eventListeners.add(fn);
+    return () => this.eventListeners.delete(fn);
+  }
+
+  /** Sample rate and channel count of the open input, if any. */
+  get openInfo(): { sampleRate: number; channels: number; label: string } | null {
+    const p = this.pipeline;
+    return p ? { sampleRate: p.sampleRate, channels: p.channels, label: p.label } : null;
+  }
+
+  /** The saved profile for the selected input, if any. */
+  get savedProfile(): InputProfile | null {
+    const doc = this.doc;
+    return doc?.selectedDeviceId ? savedProfileFor(doc, doc.selectedDeviceId) : null;
+  }
+
+  private setStatus(patch: Partial<InputStatus>): void {
+    const next = { ...this.status, ...patch };
+    const changed = (Object.keys(patch) as (keyof InputStatus)[]).some(
+      (k) => JSON.stringify(next[k]) !== JSON.stringify(this.status[k]),
+    );
+    if (!changed) return;
+    this.status = next;
+    for (const fn of this.statusListeners) fn();
+  }
+
+  private setLevel(level: LiveLevel): void {
+    this.level = level;
+    for (const fn of this.levelListeners) fn();
+  }
+
+  // ---------------------------------------------------------------- start-up
+
+  /** Opens the input saved on this PC and starts watching for devices coming and going. */
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => void this.onDeviceChange());
+    void this.openSaved();
+  }
+
+  private async loadDoc(): Promise<DevicesDoc> {
+    this.doc = await window.fretwork.store.readGlobal('devices');
+    return this.doc;
+  }
+
+  /** Opens the selected input from devices.json. */
+  async openSaved(): Promise<void> {
+    const gen = ++this.generation;
+    this.closePipeline();
+    let doc: DevicesDoc;
+    try {
+      doc = await this.loadDoc();
+    } catch (error) {
+      if (gen === this.generation) this.setStatus({ phase: 'error', error: String(error) });
+      return;
+    }
+    if (gen !== this.generation) return;
+    const profile = this.savedProfile;
+    if (!doc.selectedDeviceId || !profile) {
+      this.setStatus({ ...INITIAL_STATUS, phase: 'not-set-up' });
+      return;
+    }
+    this.setStatus({
+      ...INITIAL_STATUS,
+      phase: 'opening',
+      kind: profile.kind,
+      deviceId: profile.deviceId,
+      name: friendlyName(profile.label),
+    });
+    const devices = await audioInputs().catch(() => [] as DeviceRecord[]);
+    if (gen !== this.generation) return;
+    this.updateMicAvailable(devices);
+    const device = findSavedDevice(profile, devices);
+    if (!device) {
+      this.setStatus({ phase: 'missing' });
+      return;
+    }
+    await this.open(device.deviceId, profile.kind, profile.clarityGate, gen, false);
+  }
+
+  // ---------------------------------------------------------------- opening and closing
+
+  private async open(
+    deviceId: string,
+    kind: InputKind,
+    clarityGate: number | undefined,
+    gen: number,
+    trying: boolean,
+  ): Promise<boolean> {
+    this.closePipeline();
+    this.setStatus({ phase: 'opening', kind, deviceId, trying, error: null, tooQuiet: false });
+    let pipeline: InputPipeline;
+    try {
+      pipeline = await openInput(deviceId, { clarityGate });
+    } catch (error) {
+      if (gen !== this.generation) return false;
+      const name = errorName(error);
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        this.setStatus({ phase: 'blocked' });
+      } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+        this.setStatus({ phase: 'missing' });
+      } else if (name === 'NotReadableError' || name === 'AbortError') {
+        this.setStatus({
+          phase: 'error',
+          error: 'Windows could not open this input. Another app may be using it.',
+        });
+      } else {
+        console.warn('[audio] could not open input', error);
+        this.setStatus({ phase: 'error', error: 'This input could not be opened.' });
+      }
+      return false;
+    }
+    if (gen !== this.generation) {
+      pipeline.close();
+      return false;
+    }
+    this.pipeline = pipeline;
+    this.strumPeaks = [];
+    this.openedAt = performance.now();
+    this.setLevel(SILENT_LEVEL);
+    this.unlisten = pipeline.listen((events) => this.onEvents(events, pipeline));
+    pipeline.onEnded(() => {
+      if (this.pipeline === pipeline) this.handleGone();
+    });
+    this.setStatus({
+      phase: 'ready',
+      name: friendlyName(pipeline.label),
+      processingOn: pipeline.processingOn,
+    });
+    return true;
+  }
+
+  private closePipeline(): void {
+    this.unlisten?.();
+    this.unlisten = null;
+    this.pipeline?.close();
+    this.pipeline = null;
+    this.setLevel(SILENT_LEVEL);
+  }
+
+  /** The open input went away: pause (close it) and say so. */
+  private handleGone(): void {
+    this.generation++;
+    this.closePipeline();
+    this.setStatus({ phase: 'unplugged', tooQuiet: false });
+  }
+
+  // ---------------------------------------------------------------- Setup
+
+  /**
+   * The inputs to offer. Device names need the microphone permission, so ask once first
+   * if Windows hasn't granted it yet.
+   */
+  async listInputs(): Promise<InputCandidate[]> {
+    let devices = await audioInputs();
+    if (!devices.length || devices.some((d) => !d.label)) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+      } catch (error) {
+        const name = errorName(error);
+        if (name === 'NotAllowedError' || name === 'SecurityError') {
+          this.setStatus({ phase: 'blocked' });
+          throw error;
+        }
+        // NotFoundError: no inputs at all; fall through to an empty list.
+      }
+      devices = await audioInputs();
+    }
+    this.updateMicAvailable(devices);
+    return inputCandidates(devices);
+  }
+
+  /** Setup: open an input that is not saved yet. */
+  async tryInput(candidate: InputCandidate, kind: InputKind): Promise<boolean> {
+    const gen = ++this.generation;
+    const ok = await this.open(candidate.deviceId, kind, undefined, gen, true);
+    if (ok) this.setStatus({ name: friendlyName(candidate.label) });
+    return ok;
+  }
+
+  /** Setup's "just strum" opens every input itself: close the current one first. */
+  release(): void {
+    this.generation++;
+    this.closePipeline();
+    this.setStatus({ phase: 'opening', trying: true });
+  }
+
+  /** Setup finished: keep this input (and its calibration) as the one for this PC. */
+  async save(profile: InputProfile): Promise<void> {
+    await window.fretwork.devices.saveInput(profile);
+    this.doc = await window.fretwork.devices.select(profile.deviceId);
+    this.setStatus({ trying: false, kind: profile.kind });
+  }
+
+  /** Setup left without saving: go back to the saved input. */
+  async stopTrying(): Promise<void> {
+    if (this.status.trying || this.status.phase !== 'ready') await this.openSaved();
+  }
+
+  /** "Use the microphone": switch to a saved microphone, if one is plugged in. */
+  async useMic(): Promise<boolean> {
+    const doc = this.doc ?? (await this.loadDoc());
+    const devices = await audioInputs().catch(() => [] as DeviceRecord[]);
+    const mics = doc.inputs.filter((i) => i.kind === 'mic').reverse();
+    const mic = mics.find((m) => findSavedDevice(m, devices));
+    if (!mic) return false;
+    this.doc = await window.fretwork.devices.select(mic.deviceId);
+    await this.openSaved();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- devices coming and going
+
+  private updateMicAvailable(devices: readonly DeviceRecord[]): void {
+    const mics = this.doc?.inputs.filter((i) => i.kind === 'mic') ?? [];
+    this.setStatus({ micAvailable: mics.some((m) => findSavedDevice(m, devices) !== null) });
+  }
+
+  private async onDeviceChange(): Promise<void> {
+    const devices = await audioInputs().catch(() => [] as DeviceRecord[]);
+    this.updateMicAvailable(devices);
+    const open = this.pipeline;
+    if (open) {
+      if (!devices.some((d) => d.deviceId === open.deviceId)) this.handleGone();
+      return;
+    }
+    const { phase, trying, deviceId, kind } = this.status;
+    if (phase !== 'unplugged' && phase !== 'missing') return;
+    if (trying && deviceId && kind) {
+      // Setup's input came back: reopen it.
+      const back = devices.find((d) => d.deviceId === deviceId);
+      if (back) await this.open(back.deviceId, kind, undefined, ++this.generation, true);
+      return;
+    }
+    const profile = this.savedProfile;
+    if (profile && findSavedDevice(profile, devices)) await this.openSaved();
+  }
+
+  // ---------------------------------------------------------------- detector events
+
+  private onEvents(events: DetectorEvent[], pipeline: InputPipeline): void {
+    if (this.pipeline !== pipeline) return;
+    const now = performance.now();
+    let level = this.level;
+    for (const e of events) {
+      if (e.type === 'level') {
+        if (e.clipped > 0) this.clipUntil = now + 3000;
+        if (e.rmsDb > e.floorDb + 12) this.hearingUntil = now + 500;
+        let heldDb = level.heldDb;
+        if (e.peakDb >= heldDb) {
+          heldDb = e.peakDb;
+          this.heldAt = now;
+        } else if (now - this.heldAt > 500) {
+          heldDb = Math.max(e.peakDb, heldDb - 15 * ((now - this.heldAt - 500) / 1000));
+        }
+        const settled = now - this.openedAt > 1000;
+        const quietest =
+          settled && Number.isFinite(e.floorDb)
+            ? Math.min(level.quietestFloorDb ?? Infinity, e.floorDb)
+            : level.quietestFloorDb;
+        level = {
+          peakDb: e.peakDb,
+          heldDb,
+          floorDb: e.floorDb,
+          quietestFloorDb: quietest,
+          hearing: now < this.hearingUntil,
+          clipping: now < this.clipUntil,
+        };
+      } else if (e.type === 'onset') {
+        this.strumPeaks = [...this.strumPeaks.slice(-7), e.peakDb];
+        const loudest = recentLoudestDb(this.strumPeaks);
+        this.setStatus({ tooQuiet: loudest !== null && loudest < LOW_PEAK_DB });
+      }
+    }
+    if (level !== this.level) this.setLevel(level);
+    for (const fn of this.eventListeners) fn(events);
+  }
+}
+
+export const inputManager = new InputManager();

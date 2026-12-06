@@ -15,6 +15,8 @@ A private Windows desktop app (Electron) that teaches two beginners guitar: chor
 - `src/main/`: Electron main process: window, media permission handler, store (JSON files in the `userData` folder, one folder per player), IPC.
 - `src/preload/`: the typed `window.fretwork` API, exposed with `contextBridge`.
 - `src/renderer/`: React screens, components and design tokens (`src/styles/tokens.css`).
+- `src/renderer/src/audio/`: audio (M2): the capture AudioContext (the master clock), the capture worklet, the detection worker, the input manager. `audio/dsp/` holds the pure analysis code (level, onsets, pitch, reverb tails, calibration), tested in Node on the spike recordings.
+- `src/test-utils/`: helpers for the unit tests (WAV reader, synthetic plucks).
 - `src/shared/`: types shared by all three (data model, store documents, IPC).
 - `e2e/`: Playwright smoke tests that launch the built app.
 
@@ -32,6 +34,7 @@ npm run format            # Prettier (format:check only checks)
 npm test                  # unit tests (Vitest, headless)
 npm run build             # build into out/
 npm run test:e2e          # Playwright smoke test against out/ (build first; needs WSLg in WSL)
+FRETWORK_E2E_FAKE_AUDIO=1 npm run test:e2e   # also the audio pipeline, with Chromium's fake input
 npm run dist:dir          # package the unpacked Windows app into release/win-unpacked/
 ```
 

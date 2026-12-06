@@ -1,7 +1,7 @@
 // Smoke test: launches the built app (out/), checks Home, visits every screen,
 // goes to Chords and switches player. Run `npm run build` first.
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -58,7 +58,9 @@ test('opens Home, goes to Chords and switches player', async () => {
   // Home
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
   await expect(page).toHaveTitle('Fretwork');
-  await expect(page.getByTestId('ready-pill')).toHaveText('Ready · Amp');
+  // No input set up on this PC yet: the pill asks for Setup (and nothing opens a device).
+  await expect(page.getByTestId('ready-pill')).toHaveText('Set up your input');
+  await expect(page.getByTestId('ready-pill')).toHaveAttribute('data-tone', 'attention');
   const profile = page.getByTestId('profile-button');
   await expect(profile).toHaveText('1');
   await expect(profile).toHaveAttribute('aria-label', 'Player 1. Switch player');
@@ -112,7 +114,6 @@ test('every screen opens with its title', async () => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
 
   const screens: [string, string, string][] = [
-    ['#/setup', 'How is your guitar connected?', 'M2'],
     ['#/chords', 'Chords', 'M3'],
     ['#/chord-drill', 'Chord drill', 'M3'],
     ['#/one-minute', 'One-minute changes', 'M3'],
@@ -131,6 +132,77 @@ test('every screen opens with its title', async () => {
   // Back buttons lead somewhere sensible.
   await page.getByRole('link', { name: 'Home' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
+
+  expect(errors).toEqual([]);
+  await app.close();
+});
+
+test('Setup opens at step 1 without touching audio devices', async () => {
+  const app = await launch(userData);
+  const page = await app.firstWindow();
+  const errors = watchErrors(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
+
+  await page.getByTestId('ready-pill').click();
+  await expect(page).toHaveTitle('Input setup · Fretwork');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('How is your guitar connected?');
+  await expect(page.getByLabel('Step 1 of 3')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Amp with a USB cable/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Microphone/ })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Not sure? Just strum and the app will find it' }),
+  ).toBeVisible();
+
+  // Back home; still nothing set up.
+  await page.getByRole('link', { name: 'Home' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
+  await expect(page.getByTestId('ready-pill')).toHaveText('Set up your input');
+
+  expect(errors).toEqual([]);
+  await app.close();
+});
+
+test('a saved amp that is not plugged in turns the pill into a warning', async () => {
+  // devices.json from an earlier setup, for an amp this machine doesn't have.
+  await writeFile(
+    join(userData, 'devices.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      selectedDeviceId: 'no-such-device',
+      inputs: [
+        {
+          deviceId: 'no-such-device',
+          label: 'Internal AUX Jack (Mustang LT 25) (1ed8:0037)',
+          kind: 'usb-amp',
+          sampleRate: 48000,
+          channels: 1,
+          latencyMs: 30,
+          jitterMs: 4,
+          noiseFloorDb: -90,
+          clarityGate: 0.9,
+          timingWindowMs: 80,
+          output: 'headphones',
+        },
+      ],
+    }),
+  );
+  const app = await launch(userData);
+  const page = await app.firstWindow();
+  const errors = watchErrors(page);
+
+  const pill = page.getByTestId('ready-pill');
+  await expect(pill).toHaveText('Amp not found');
+  await expect(pill).toHaveAttribute('data-tone', 'attention');
+  const alert = page.getByTestId('input-alert');
+  await expect(alert).toContainText("The amp isn't connected");
+  await expect(alert.getByRole('button', { name: 'Use the microphone' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Amp or mic' })).toContainText(
+    'Using the amp over USB',
+  );
+
+  // The pill links to Setup.
+  await pill.click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('How is your guitar connected?');
 
   expect(errors).toEqual([]);
   await app.close();

@@ -11,5 +11,6 @@
     "src/renderer/**/*.tsx",
     "src/shared/**/*.ts",
     "src/preload/*.d.ts"
-  ]
+  ],
+  "exclude": ["src/renderer/**/*.test.ts"]
 }

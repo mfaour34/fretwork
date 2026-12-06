@@ -2,7 +2,8 @@ import { NAV_ITEMS, type ScreenId, hrefFor } from '../app/routes';
 import { useProfile } from '../app/profile-context';
 import { LogoIcon } from './icons';
 import { ProfileButton } from './ProfileButton';
-import { ReadyPill } from './ReadyPill';
+import { InputAlert } from './InputAlert';
+import { LiveReadyPill } from './ReadyPill';
 
 /** The header from Main.dc.html: brand, navigation, Ready pill and player button. */
 export function TopNav({ current }: { current: ScreenId }) {
@@ -25,10 +26,10 @@ export function TopNav({ current }: { current: ScreenId }) {
             </a>
           ))}
         </nav>
-        {/* Placeholder until M2 reads the real input state. */}
-        <ReadyPill state="ready" label="Ready · Amp" />
+        <LiveReadyPill />
         <ProfileButton />
       </header>
+      <InputAlert />
       {error && (
         <p className="error-line" role="alert">
           {error}

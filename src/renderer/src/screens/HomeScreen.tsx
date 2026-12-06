@@ -1,20 +1,31 @@
 import { hrefFor } from '../app/routes';
+import type { InputStatus } from '../audio/status';
+import { useInputStatus } from '../audio/useInput';
 import { PlayIcon } from '../components/icons';
 import { TopNav } from '../components/TopNav';
 
-// Placeholder data from Main.dc.html. M5 generates today's plan; M2 fills in the input.
+// Placeholder data from Main.dc.html. M5 generates today's plan.
 const PLAN = [
   { title: 'Chords: E, then A to D', detail: '8 min · repeat until clean' },
   { title: 'Song: House of the Rising Sun', detail: '6 min · verse, wait for me' },
 ];
 
-const TILES = [
-  { to: 'chords', title: 'Chords', detail: '2 mastered · E is next' },
-  { to: 'import', title: 'Songs', detail: '4 songs · add a Guitar Pro file' },
-  { to: 'setup', title: 'Amp or mic', detail: 'Using the amp over USB' },
-] as const;
+/** The "Amp or mic" tile's line. */
+function inputDetail(status: InputStatus): string {
+  if (status.phase === 'not-set-up') return 'Not set up yet';
+  if (status.kind === 'usb-amp') return 'Using the amp over USB';
+  if (status.kind === 'mic') return 'Using the microphone';
+  return 'Choose the amp or a microphone';
+}
 
 export function HomeScreen() {
+  const status = useInputStatus();
+  const tiles = [
+    { to: 'chords', title: 'Chords', detail: '2 mastered · E is next' },
+    { to: 'import', title: 'Songs', detail: '4 songs · add a Guitar Pro file' },
+    { to: 'setup', title: 'Amp or mic', detail: inputDetail(status) },
+  ] as const;
+
   return (
     <div className="screen">
       <TopNav current="home" />
@@ -43,7 +54,7 @@ export function HomeScreen() {
         </section>
 
         <div className="tiles">
-          {TILES.map((tile) => (
+          {tiles.map((tile) => (
             <a key={tile.to} href={hrefFor(tile.to)} className="tile">
               <span className="tile__title">{tile.title}</span>
               <span className="tile__detail">{tile.detail}</span>

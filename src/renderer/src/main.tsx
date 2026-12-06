@@ -12,6 +12,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ProfileProvider } from './app/ProfileProvider';
+import { inputManager } from './audio/input-manager';
+
+// Open the input saved on this PC (if any) and watch for devices coming and going.
+inputManager.start();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root');

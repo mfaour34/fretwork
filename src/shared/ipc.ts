@@ -48,7 +48,7 @@ export interface FretworkApi {
    * calibration result and a device choice saved at the same moment both land.
    */
   devices: {
-    /** Adds the input, or replaces the one with the same deviceId. */
+    /** Adds the input, or replaces the one with the same deviceId and output. */
     saveInput(input: InputProfile): Promise<DevicesDoc>;
     /** Chooses the input to use on this PC; null clears the choice. */
     select(deviceId: string | null): Promise<DevicesDoc>;

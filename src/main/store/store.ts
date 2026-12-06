@@ -188,12 +188,21 @@ export class Store {
     return this.readProfile(profileId, 'profile');
   }
 
-  /** Adds an input set up on this PC, or replaces the one with the same deviceId (M2). */
+  /**
+   * Adds an input set up on this PC, or replaces the one for the same device and output.
+   * Calibration belongs to an input and output pair (headphones and speakers differ), so a
+   * device can have one profile per output; the one saved last is the one in use (M2).
+   */
   async saveInput(input: InputProfile): Promise<DevicesDoc> {
     if (!isInputProfile(input)) throw new StoreError('Refusing to save a malformed input');
     return this.updateGlobal('devices', (devices) => ({
       ...devices,
-      inputs: [...devices.inputs.filter((i) => i.deviceId !== input.deviceId), input],
+      inputs: [
+        ...devices.inputs.filter(
+          (i) => !(i.deviceId === input.deviceId && i.output === input.output),
+        ),
+        input,
+      ],
     }));
   }
 

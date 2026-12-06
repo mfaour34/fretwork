@@ -1,0 +1,155 @@
+// The audio engine: one capture AudioContext for the whole app, and the pipeline for an
+// open input (stream → capture worklet → detection worker).
+//
+// Clock rule (plan 2): this context's currentTime is the master clock. The worklet stamps
+// every block with its frame number, the worker reports onsets as frames, and the
+// calibration clicks are scheduled on the same context, so all times share one clock.
+
+import workletUrl from './capture.worklet.ts?worker&url';
+import DetectWorker from './detect.worker.ts?worker';
+import { type AudioConstraints, guitarConstraints, processingStillOn } from './constraints';
+import type { DetectorEvent } from './dsp/detector';
+import type { WorkerInit, WorkerMessage } from './messages';
+
+const PROCESSOR = 'fretwork-capture';
+
+let context: AudioContext | null = null;
+let workletLoaded: Promise<void> | null = null;
+
+/** The capture AudioContext (the master clock), created on first use. */
+export async function captureContext(): Promise<AudioContext> {
+  if (!context) context = new AudioContext({ latencyHint: 'interactive' });
+  if (context.state === 'suspended') await context.resume().catch(() => undefined);
+  if (!workletLoaded) {
+    workletLoaded = context.audioWorklet.addModule(workletUrl).catch((error: unknown) => {
+      workletLoaded = null;
+      throw error;
+    });
+  }
+  await workletLoaded;
+  return context;
+}
+
+export type EventListener = (events: DetectorEvent[]) => void;
+
+export interface InputPipeline {
+  deviceId: string;
+  label: string;
+  sampleRate: number;
+  channels: number;
+  /** Speech processing that getSettings() says is still on (should be none). */
+  processingOn: string[];
+  /** Called with each batch of detector events. Returns an unsubscribe function. */
+  listen(fn: EventListener): () => void;
+  /** Called once if the device goes away (unplugged, disabled). */
+  onEnded(fn: () => void): void;
+  close(): void;
+}
+
+/** Opens a device with speech processing off and starts detection on it. */
+export async function openInput(
+  deviceId: string,
+  { clarityGate }: { clarityGate?: number } = {},
+): Promise<InputPipeline> {
+  const ctx = await captureContext();
+  const constraints: AudioConstraints = guitarConstraints(deviceId);
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: constraints });
+  const track = stream.getAudioTracks()[0];
+  if (!track) {
+    stream.getTracks().forEach((t) => t.stop());
+    throw new Error('The input gave no audio track');
+  }
+  const settings = track.getSettings() as MediaTrackSettings & Record<string, unknown>;
+  const processingOn = processingStillOn(settings);
+  if (processingOn.length) {
+    console.warn('[audio] speech processing still on for', track.label, processingOn, settings);
+  }
+
+  const source = ctx.createMediaStreamSource(stream);
+  const node = new AudioWorkletNode(ctx, PROCESSOR, {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    outputChannelCount: [1],
+    channelCount: 1,
+    channelCountMode: 'explicit',
+    channelInterpretation: 'speakers',
+  });
+  // The worklet only runs while connected to the destination; this keeps it silent.
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
+  source.connect(node);
+  node.connect(mute);
+  mute.connect(ctx.destination);
+
+  const worker = new DetectWorker();
+  const channel = new MessageChannel();
+  const init: WorkerInit = {
+    type: 'init',
+    sampleRate: ctx.sampleRate,
+    clarityGate,
+    port: channel.port2,
+  };
+  worker.postMessage(init, [channel.port2]);
+  node.port.postMessage({ type: 'port', port: channel.port1 }, [channel.port1]);
+
+  const listeners = new Set<EventListener>();
+  worker.onmessage = (e: MessageEvent<WorkerMessage>) => {
+    if (e.data.type === 'events') for (const fn of listeners) fn(e.data.events);
+    else console.error('[audio] detection worker:', e.data.message);
+  };
+  worker.onerror = (e) => console.error('[audio] detection worker failed:', e.message);
+
+  let closed = false;
+  const endedFns: (() => void)[] = [];
+  track.addEventListener('ended', () => {
+    if (closed) return;
+    for (const fn of endedFns) fn();
+  });
+
+  return {
+    deviceId,
+    label: track.label,
+    sampleRate: ctx.sampleRate,
+    channels: typeof settings.channelCount === 'number' ? settings.channelCount : 1,
+    processingOn,
+    listen(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    onEnded(fn) {
+      endedFns.push(fn);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      listeners.clear();
+      stream.getTracks().forEach((t) => t.stop());
+      source.disconnect();
+      node.port.postMessage({ type: 'port', port: null });
+      node.disconnect();
+      mute.disconnect();
+      worker.terminate();
+    },
+  };
+}
+
+/** The capture clock now, in seconds (0 before the context exists). */
+export function clockNow(): number {
+  return context?.currentTime ?? 0;
+}
+
+/** Schedules a short click at `time` (capture-clock seconds) on the capture context. */
+export async function scheduleClick(time: number, { accent = false, quiet = false } = {}) {
+  const ctx = await captureContext();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.frequency.value = accent ? 2000 : 1500;
+  const level = quiet ? 0.25 : 0.7;
+  gain.gain.setValueAtTime(0, time);
+  gain.gain.linearRampToValueAtTime(level, time + 0.0005);
+  gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(time);
+  osc.stop(time + 0.04);
+  osc.onended = () => gain.disconnect();
+}
