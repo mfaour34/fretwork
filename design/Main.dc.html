@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#101217}
+a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
+.nav a{color:#A6ADBB}.nav a:hover{color:#ECEEF2}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #101217; color: #ECEEF2; font-family: Inter, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; box-sizing: border-box">
+  <header style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; padding: 14px 32px; border-bottom: 1px solid #262B36">
+    <span style="display: flex; align-items: center; gap: 10px; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 20px">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F5B544" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 4l6 6"/><path d="M17 7l-9 9"/><circle cx="7" cy="17" r="4"/></svg>Fretwork
+    </span>
+    <nav class="nav" aria-label="Main" style="display: flex; gap: 4px; margin-right: auto">
+      <a href="Main.dc.html" aria-current="page" style="display: flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 10px; background: #232834; color: #ECEEF2; font-weight: 500">Home</a>
+      <a href="Chords.dc.html" style="display: flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 10px">Chords</a>
+      <a href="Import.dc.html" style="display: flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 10px">Songs</a>
+      <a href="Results.dc.html" style="display: flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 10px">Progress</a>
+    </nav>
+    <a href="Setup.dc.html" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 999px; background: #132A2F; border: 1px solid #1F4A52; color: #D5EEF2">
+      <span style="width: 10px; height: 10px; border-radius: 50%; background: #56D4E8"></span>Ready · Amp
+    </a>
+    <button type="button" onClick="{{ switchProfile }}" aria-label="{{ profileLabel }}" style="width: 44px; height: 44px; border-radius: 50%; border: none; background: #F5B544; color: #1A1405; font: inherit; font-weight: 600; cursor: pointer">{{ initial }}</button>
+  </header>
+
+  <main style="flex: 1; width: 100%; max-width: 1040px; margin: 0 auto; padding: 40px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 36px; font-weight: 600">Welcome back</h1>
+      <p style="margin: 0; color: #A6ADBB; font-size: 17px">Today's practice takes about 15 minutes.</p>
+    </div>
+
+    <section style="background: #1B1F28; border: 1px solid #2A2F3B; border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 28px">
+      <ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+        <li style="display: flex; gap: 14px; align-items: flex-start">
+          <span style="flex: 0 0 36px; height: 36px; border-radius: 50%; border: 2px solid #F5B544; color: #F5C870; display: flex; align-items: center; justify-content: center; font-weight: 600; box-sizing: border-box">1</span>
+          <span style="display: flex; flex-direction: column; gap: 4px"><span style="font-weight: 600; font-size: 17px">Chords: E, then A to D</span><span style="color: #A6ADBB; font-size: 14px">8 min · repeat until clean</span></span>
+        </li>
+        <li style="display: flex; gap: 14px; align-items: flex-start">
+          <span style="flex: 0 0 36px; height: 36px; border-radius: 50%; border: 2px solid #3A4050; color: #A6ADBB; display: flex; align-items: center; justify-content: center; font-weight: 600; box-sizing: border-box">2</span>
+          <span style="display: flex; flex-direction: column; gap: 4px"><span style="font-weight: 600; font-size: 17px">Song: House of the Rising Sun</span><span style="color: #A6ADBB; font-size: 14px">6 min · verse, wait for me</span></span>
+        </li>
+      </ol>
+      <a href="ChordDrill.dc.html" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 12px; height: 60px; padding: 0 36px; border-radius: 14px; background: #F5B544; color: #1A1405; font-weight: 600; font-size: 18px">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="#1A1405" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Start practice
+      </a>
+    </section>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
+      <a href="Chords.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 22px; border-radius: 16px; background: #15181F; border: 1px solid #2A2F3B; color: #ECEEF2">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Chords</span>
+        <span style="color: #A6ADBB; font-size: 14px">2 mastered · E is next</span>
+      </a>
+      <a href="Import.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 22px; border-radius: 16px; background: #15181F; border: 1px solid #2A2F3B; color: #ECEEF2">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Songs</span>
+        <span style="color: #A6ADBB; font-size: 14px">4 songs · add a Guitar Pro file</span>
+      </a>
+      <a href="Setup.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 22px; border-radius: 16px; background: #15181F; border: 1px solid #2A2F3B; color: #ECEEF2">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Amp or mic</span>
+        <span style="color: #A6ADBB; font-size: 14px">Using the amp over USB</span>
+      </a>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { p: 1 }; }
+  renderVals() {
+    const p = this.state.p;
+    return {
+      initial: String(p),
+      profileLabel: 'Player ' + p + '. Switch player',
+      switchProfile: () => this.setState({ p: p === 1 ? 2 : 1 })
+    };
+  }
+}
+</script>
+</body>
+</html>

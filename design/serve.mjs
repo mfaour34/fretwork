@@ -1,0 +1,3 @@
+import http from 'node:http'; import { readFile } from 'node:fs/promises'; import { join, dirname } from 'node:path'; import { fileURLToPath } from 'node:url';
+const here = dirname(fileURLToPath(import.meta.url));
+http.createServer(async (q, r) => { try { const p = new URL(q.url, 'http://x').pathname; if (p.includes('..')) throw 0; const b = await readFile(join(here, p === '/' ? 'preview.html' : p)); r.writeHead(200, { 'content-type': p.endsWith('.html') || p === '/' ? 'text/html' : 'text/plain', 'cache-control': 'no-store' }).end(b); } catch { r.writeHead(404).end(); } }).listen(5176, 'localhost');

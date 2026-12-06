@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Add a song</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#101217}
+a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #101217; color: #ECEEF2; font-family: Inter, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; align-items: center; padding: 28px 24px 40px; box-sizing: border-box; gap: 28px">
+  <div style="width: 100%; max-width: 680px; display: flex; align-items: center">
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 8px; min-height: 44px; color: #A6ADBB"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Songs</a>
+  </div>
+
+  <div style="width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 6px">
+    <h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 36px; font-weight: 600">House of the Rising Sun</h1>
+    <span style="color: #A6ADBB">Guitar Pro file read. Two quick choices and you can play.</span>
+  </div>
+
+  <section style="width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 12px">
+    <h2 style="margin: 0; font-size: 17px; font-weight: 600">Which part will you play?</h2>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap" role="radiogroup" aria-label="Part to play">
+      <sc-for list="{{ tracks }}" as="t" hint-placeholder-count="2">
+        <button type="button" role="radio" aria-checked="{{ t.on }}" onClick="{{ t.pick }}" style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: #1B1F28; border: 2px solid {{ t.border }}; border-radius: 14px; padding: 16px 18px">
+          <span style="font-weight: 600; font-size: 17px">{{ t.name }}</span><span style="font-size: 14px; color: #A6ADBB">{{ t.detail }}</span>
+        </button>
+      </sc-for>
+    </div>
+    <span style="font-size: 13px; color: #A6ADBB">Bass and drums play along as your backing band.</span>
+  </section>
+
+  <section style="width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 12px">
+    <h2 style="margin: 0; font-size: 17px; font-weight: 600">How much of it?</h2>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap" role="radiogroup" aria-label="Difficulty">
+      <sc-for list="{{ levels }}" as="l" hint-placeholder-count="3">
+        <button type="button" role="radio" aria-checked="{{ l.on }}" onClick="{{ l.pick }}" style="flex: 1 1 180px; display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; color: inherit; cursor: pointer; background: #1B1F28; border: 2px solid {{ l.border }}; border-radius: 14px; padding: 14px 16px">
+          <span style="font-weight: 600">{{ l.name }}</span><span style="font-size: 13px; color: #A6ADBB">{{ l.detail }}</span>
+        </button>
+      </sc-for>
+    </div>
+  </section>
+
+  <div style="width: 100%; max-width: 680px; display: flex; gap: 14px; align-items: center; padding: 16px 20px; border-radius: 16px; background: #132A2F; border: 1px solid #1F4A52; box-sizing: border-box">
+    <span style="flex: 0 0 30px; height: 30px; border-radius: 50%; background: #56D4E8; color: #0E2A30; display: flex; align-items: center; justify-content: center; font-weight: 700" aria-hidden="true">✓</span>
+    <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600; font-size: 16px">Standard tuning, no capo</span><span style="color: #D5EEF2; font-size: 14px">A minor, 6/8 time. Chords: Am, C, D, F and E.</span></span>
+  </div>
+
+  <div style="width: 100%; max-width: 680px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap">
+    <span style="color: #A6ADBB; font-size: 14px">Starts slow, in Wait for me mode.</span>
+    <a href="Play.dc.html" style="display: flex; align-items: center; height: 56px; padding: 0 32px; border-radius: 14px; background: #F5B544; color: #1A1405; font-weight: 600; font-size: 17px">Start playing</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { t: 0, l: 1 }; }
+  renderVals() {
+    const tracks = [['Guitar 1', 'Arpeggios · easier'], ['Guitar 2', 'Lead · bends and slides']].map((x, i) => ({
+      name: x[0], detail: x[1], on: i === this.state.t,
+      border: i === this.state.t ? '#F5B544' : '#2A2F3B',
+      pick: () => this.setState({ t: i })
+    }));
+    const levels = [['Chords only', 'One strum per chord'], ['Simplified', 'Fewer notes'], ['Full part', 'Every note as written']].map((x, i) => ({
+      name: x[0], detail: x[1], on: i === this.state.l,
+      border: i === this.state.l ? '#F5B544' : '#2A2F3B',
+      pick: () => this.setState({ l: i })
+    }));
+    return { tracks, levels };
+  }
+}
+</script>
+</body>
+</html>

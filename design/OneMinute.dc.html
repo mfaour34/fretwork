@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One-minute changes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#101217}
+a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #101217; color: #ECEEF2; font-family: Inter, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; box-sizing: border-box">
+  <header style="display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; padding: 14px 24px; border-bottom: 1px solid #262B36">
+    <a href="Chords.dc.html" aria-label="Back to chords" style="width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #A6ADBB; border: 1px solid #2A2F3B"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+    <h1 style="margin: 0 auto 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">One-minute changes · A and D</h1>
+    <span style="font-size: 14px; color: #A6ADBB">Switch as often as you can. Only clean chords count.</span>
+  </header>
+
+  <main style="flex: 1; display: flex; flex-wrap: wrap; gap: 36px; align-items: center; justify-content: center; padding: 28px 32px; box-sizing: border-box">
+    <sc-for list="{{ pairA }}" as="c" hint-placeholder-count="1">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 48px; font-weight: 700; color: {{ c.nameColor }}">{{ c.name }}</span>
+        <div style="position: relative; width: 200px; height: 236px" role="img" aria-label="{{ c.label }}">
+          <span style="position: absolute; top: 20px; left: 20px; width: 160px; height: 6px; background: #ECEEF2; border-radius: 2px"></span>
+          <sc-for list="{{ c.frets }}" as="f" hint-placeholder-count="4"><span style="position: absolute; left: 20px; width: 160px; height: 2px; top: {{ f.y }}; background: #4A5162"></span></sc-for>
+          <sc-for list="{{ c.strings }}" as="s" hint-placeholder-count="6"><span style="position: absolute; top: 24px; height: 200px; width: 2px; left: {{ s.x }}; background: #5A6172"></span></sc-for>
+          <sc-for list="{{ c.tops }}" as="t" hint-placeholder-count="6"><span style="position: absolute; top: -4px; left: {{ t.x }}; width: 20px; margin-left: -10px; text-align: center; font-size: 16px; color: #A6ADBB">{{ t.mark }}</span></sc-for>
+          <sc-for list="{{ c.dots }}" as="d" hint-placeholder-count="3"><span style="position: absolute; left: {{ d.x }}; top: {{ d.y }}; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: {{ d.bg }}; border: 3px solid {{ d.ring }}; box-sizing: border-box; color: {{ d.fg }}; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center">{{ d.finger }}</span></sc-for>
+        </div>
+      </div>
+    </sc-for>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 18px">
+      <div style="position: relative; width: 300px; height: 300px">
+        <svg width="300" height="300" viewBox="0 0 300 300" aria-hidden="true" style="position: absolute; inset: 0">
+          <circle cx="150" cy="150" r="136" fill="none" stroke="#262B36" stroke-width="14"/>
+          <circle cx="150" cy="150" r="136" fill="none" stroke="#F5B544" stroke-width="14" stroke-linecap="round" stroke-dasharray="854.5" stroke-dashoffset="{{ ringOffset }}" transform="rotate(-90 150 150)"/>
+        </svg>
+        <div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px" role="status">
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 96px; font-weight: 700; line-height: 1">{{ count }}</span>
+          <span style="font-size: 15px; color: #A6ADBB">clean changes</span>
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600; color: #F5C870; margin-top: 6px">{{ time }}</span>
+        </div>
+      </div>
+      <div style="display: flex; gap: 10px; align-items: center">
+        <button type="button" onClick="{{ minus }}" aria-label="Count one less" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #3A4050; background: none; color: #ECEEF2; font: inherit; font-size: 20px; cursor: pointer">−</button>
+        <button type="button" onClick="{{ toggle }}" style="height: 52px; min-width: 140px; padding: 0 22px; border-radius: 12px; border: none; background: #F5B544; color: #1A1405; font: inherit; font-weight: 600; font-size: 16px; cursor: pointer">{{ toggleLabel }}</button>
+        <button type="button" onClick="{{ plus }}" aria-label="Count one more" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #3A4050; background: none; color: #ECEEF2; font: inherit; font-size: 20px; cursor: pointer">+</button>
+      </div>
+      <span style="font-size: 13px; color: #A6ADBB">Count wrong? Fix it with − and +.</span>
+    </div>
+    <sc-for list="{{ pairD }}" as="c" hint-placeholder-count="1">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
+        <span style="font-family: 'Space Grotesk', sans-serif; font-size: 48px; font-weight: 700; color: {{ c.nameColor }}">{{ c.name }}</span>
+        <div style="position: relative; width: 200px; height: 236px" role="img" aria-label="{{ c.label }}">
+          <span style="position: absolute; top: 20px; left: 20px; width: 160px; height: 6px; background: #ECEEF2; border-radius: 2px"></span>
+          <sc-for list="{{ c.frets }}" as="f" hint-placeholder-count="4"><span style="position: absolute; left: 20px; width: 160px; height: 2px; top: {{ f.y }}; background: #4A5162"></span></sc-for>
+          <sc-for list="{{ c.strings }}" as="s" hint-placeholder-count="6"><span style="position: absolute; top: 24px; height: 200px; width: 2px; left: {{ s.x }}; background: #5A6172"></span></sc-for>
+          <sc-for list="{{ c.tops }}" as="t" hint-placeholder-count="6"><span style="position: absolute; top: -4px; left: {{ t.x }}; width: 20px; margin-left: -10px; text-align: center; font-size: 16px; color: #A6ADBB">{{ t.mark }}</span></sc-for>
+          <sc-for list="{{ c.dots }}" as="d" hint-placeholder-count="3"><span style="position: absolute; left: {{ d.x }}; top: {{ d.y }}; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: {{ d.bg }}; border: 3px solid {{ d.ring }}; box-sizing: border-box; color: {{ d.fg }}; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center">{{ d.finger }}</span></sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </main>
+
+  <footer style="display: flex; flex-wrap: wrap; gap: 20px 40px; align-items: center; padding: 18px 32px; border-top: 1px solid #262B36; background: #15181F">
+    <div style="display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-radius: 12px; background: #1B1F28; border: 1px solid #2A2F3B; max-width: 420px">
+      <span style="flex: 0 0 30px; height: 30px; border-radius: 50%; background: #F5B544; color: #1A1405; font-weight: 700; display: flex; align-items: center; justify-content: center">3</span>
+      <span style="font-size: 14px; line-height: 1.45; color: #C9CED8">Guide finger: your 3rd finger slides along the B string, fret 2 to fret 3. Don't lift it.</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <span style="font-size: 13px; color: #A6ADBB">Your last 6 tries · best 41 · mastered at 60</span>
+      <div style="display: flex; align-items: flex-end; gap: 6px; height: 48px" role="img" aria-label="Last six tries: 22, 26, 31, 33, 38, 41">
+        <sc-for list="{{ history }}" as="h" hint-placeholder-count="6"><span style="width: 22px; border-radius: 3px 3px 0 0; background: #56D4E8; height: {{ h.h }}"></span></sc-for>
+        <span style="width: 22px; border-radius: 3px 3px 0 0; border: 2px dashed #F5B544; box-sizing: border-box; height: 48px" title="Goal 60"></span>
+      </div>
+    </div>
+    <span style="flex: 1"></span>
+    <a href="ChordDrill.dc.html" style="display: flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 12px; border: 1px solid #3A4050; color: #ECEEF2; font-weight: 500">Next: mix A, D, E</a>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { count: 27, running: true }; }
+  renderVals() {
+    const sx = (i) => 20 + i * 32;
+    const make = (name, frets, fingers, guide, order, active) => ({
+      name, order, nameColor: active ? '#ECEEF2' : '#8A92A3',
+      label: name + ' chord. Guide finger 3 on the B string.',
+      frets: [1, 2, 3, 4].map((k) => ({ y: (24 + k * 50) + 'px' })),
+      strings: frets.map((f, i) => ({ x: (sx(i) - 1) + 'px' })),
+      tops: frets.map((f, i) => ({ x: sx(i) + 'px', mark: f < 0 ? '×' : (f === 0 ? '○' : '') })),
+      dots: frets.map((f, i) => ({ f, i })).filter((o) => o.f > 0).map((o) => {
+        const g = fingers[o.i] === guide;
+        return { x: sx(o.i) + 'px', y: (24 + (o.f - 0.5) * 50) + 'px', finger: String(fingers[o.i]),
+          bg: g ? '#F5B544' : '#56D4E8', ring: g ? '#FFE2A8' : '#56D4E8', fg: g ? '#1A1405' : '#0E2A30' };
+      })
+    });
+    const c = this.state.count;
+    const elapsed = 38;
+    return {
+      pairA: [make('A', [-1, 0, 2, 2, 2, 0], [0, 0, 1, 2, 3, 0], 3, 0, c % 2 === 0)],
+      pairD: [make('D', [-1, -1, 0, 2, 3, 2], [0, 0, 0, 1, 3, 2], 3, 2, c % 2 === 1)],
+      count: String(c),
+      time: '0:' + String(60 - elapsed).padStart(2, '0') + ' left',
+      ringOffset: String(Math.round(854.5 * elapsed / 60)),
+      toggleLabel: this.state.running ? 'Pause' : 'Resume',
+      toggle: () => this.setState({ running: !this.state.running }),
+      plus: () => this.setState({ count: c + 1 }),
+      minus: () => this.setState({ count: Math.max(0, c - 1) }),
+      history: [22, 26, 31, 33, 38, 41].map((v) => ({ h: Math.round(v * 0.8) + 'px' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

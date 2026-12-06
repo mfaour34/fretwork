@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chord drill</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#101217}
+a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #101217; color: #ECEEF2; font-family: Inter, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; box-sizing: border-box">
+  <header style="display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; padding: 14px 24px; border-bottom: 1px solid #262B36">
+    <a href="Chords.dc.html" aria-label="Back to chords" style="width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #A6ADBB; border: 1px solid #2A2F3B"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+    <span style="display: flex; align-items: center; gap: 12px; margin-right: auto">
+      <span style="display: flex; gap: 5px" aria-hidden="true"><sc-for list="{{ stepDots }}" as="d" hint-placeholder-count="4"><span style="width: 26px; height: 6px; border-radius: 3px; background: {{ d.bg }}"></span></sc-for></span>
+      <span style="font-weight: 500">{{ stepLabel }}</span>
+    </span>
+    <a href="Results.dc.html" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 10px; background: #F5B544; color: #1A1405; font-weight: 600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A1405" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>I'm done</a>
+  </header>
+
+  <section style="padding: 28px 24px 8px" aria-label="Chord lane">
+    <div style="position: relative; height: 230px; border-radius: 18px; background: #15181F; border: 1px solid #262B36; overflow: hidden" role="img" aria-label="{{ laneLabel }}">
+      <sc-for list="{{ laneStrings }}" as="s" hint-placeholder-count="6">
+        <span style="position: absolute; left: 0; right: 0; top: {{ s.y }}; height: {{ s.h }}; background: #3A4050"></span>
+        <span style="position: absolute; left: 10px; top: {{ s.ly }}; font-size: 12px; color: #8A92A3">{{ s.name }}</span>
+      </sc-for>
+      <span style="position: absolute; left: 24%; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #F5B544"></span>
+      <sc-for list="{{ lane }}" as="c" hint-placeholder-count="6">
+        <span style="position: absolute; left: {{ c.x }}; top: 8px; width: 60px; margin-left: -30px; text-align: center; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600; color: {{ c.labelColor }}">{{ c.name }}</span>
+        <span style="position: absolute; left: {{ c.x }}; top: {{ c.top }}; height: {{ c.h }}; width: 10px; margin-left: -5px; border-radius: 5px; background: {{ c.bg }}"></span>
+        <sc-for list="{{ c.marks }}" as="m" hint-placeholder-count="6">
+          <span style="position: absolute; left: {{ c.x }}; top: {{ m.y }}; width: 32px; height: 26px; margin: -13px 0 0 -16px; border-radius: 7px; background: {{ m.bg }}; border: 2px solid {{ m.ring }}; box-sizing: border-box; color: {{ m.fg }}; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 16px; display: flex; align-items: center; justify-content: center">{{ m.t }}</span>
+        </sc-for>
+      </sc-for>
+      <sc-if value="{{ isClean }}" hint-placeholder-val="{{ false }}">
+        <span style="position: absolute; left: 24%; top: 14px; width: 30px; height: 30px; margin-left: 24px; border-radius: 50%; background: #56D4E8; display: flex; align-items: center; justify-content: center" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0E2A30" stroke-width="3.5"><path d="M5 12l5 5L20 7"/></svg></span>
+      </sc-if>
+    </div>
+  </section>
+
+  <main style="flex: 1; display: flex; flex-wrap: wrap; gap: 36px; align-items: center; justify-content: center; padding: 16px 32px 24px; box-sizing: border-box">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
+    <span style="font-size: 15px; font-weight: 600; color: #F5C870">Put your fingers here</span>
+    <div style="position: relative; width: 240px; height: 262px" role="img" aria-label="{{ diagramLabel }}">
+      <sc-for list="{{ fretNums }}" as="fn" hint-placeholder-count="4"><span style="position: absolute; left: 0; top: {{ fn.y }}; width: 16px; margin-top: -9px; text-align: center; font-size: 12px; color: #8A92A3">{{ fn.n }}</span></sc-for>
+      <sc-for list="{{ tops }}" as="t" hint-placeholder-count="6">
+        <span style="position: absolute; top: 0; left: {{ t.x }}; width: 28px; margin-left: -14px; text-align: center; font-size: 18px; font-weight: 600; line-height: 26px; color: {{ t.color }}">{{ t.mark }}</span>
+      </sc-for>
+      <span style="position: absolute; top: 32px; left: 30px; width: 180px; height: 7px; border-radius: 2px; background: #ECEEF2"></span>
+      <sc-for list="{{ frets }}" as="f" hint-placeholder-count="4"><span style="position: absolute; left: 30px; width: 180px; height: 2px; top: {{ f.y }}; background: #4A5162"></span></sc-for>
+      <sc-for list="{{ strings }}" as="s" hint-placeholder-count="6"><span style="position: absolute; top: 36px; height: 200px; left: {{ s.x }}; width: {{ s.w }}; margin-left: -1px; background: {{ s.color }}"></span></sc-for>
+      <sc-for list="{{ dots }}" as="d" hint-placeholder-count="3">
+        <span style="position: absolute; left: {{ d.x }}; top: {{ d.y }}; width: 32px; height: 32px; margin: -16px 0 0 -16px; border-radius: 50%; background: {{ d.bg }}; border: 3px solid {{ d.ring }}; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: {{ d.fg }}; font-weight: 700; font-size: 15px">{{ d.finger }}</span>
+      </sc-for>
+      <sc-for list="{{ names }}" as="n" hint-placeholder-count="6"><span style="position: absolute; top: 242px; left: {{ n.x }}; width: 28px; margin-left: -14px; text-align: center; font-size: 13px; color: #A6ADBB">{{ n.name }}</span></sc-for>
+    </div>
+    <span style="font-size: 13px; color: #A6ADBB">Numbers in the dots are your fingers · 1 = index</span>
+    </div>
+
+    <div style="flex: 0 1 520px; min-width: 300px; display: flex; flex-direction: column; gap: 18px">
+      <div style="display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px; border-radius: 16px; background: {{ fbBg }}; border: 1px solid {{ fbRing }}" role="status">
+        <span style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: {{ fbDot }}; color: #101217; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px" aria-hidden="true">{{ fbIcon }}</span>
+        <span style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 21px; font-weight: 600">{{ fbTitle }}</span><span style="font-size: 16px; color: #C9CED8; line-height: 1.45">{{ fbText }}</span></span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px">
+        <span style="font-size: 14px; color: #A6ADBB">Clean in a row</span>
+        <span style="display: flex; gap: 4px"><sc-for list="{{ streakCells }}" as="c" hint-placeholder-count="10"><span style="width: 18px; height: 8px; border-radius: 3px; background: {{ c.bg }}"></span></sc-for></span>
+        <strong style="font-size: 16px">{{ streak }} / 10</strong>
+      </div>
+      <sc-if value="{{ isChanges }}" hint-placeholder-val="{{ false }}">
+        <a href="OneMinute.dc.html" style="align-self: flex-start; display: flex; align-items: center; height: 48px; padding: 0 20px; border-radius: 12px; border: 2px solid #F5B544; color: #F5C870; font-weight: 600">Next: one-minute changes</a>
+      </sc-if>
+    </div>
+  </main>
+
+  <footer style="display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: center; padding: 14px 24px; border-top: 1px solid #262B36; background: #15181F">
+    <div role="radiogroup" aria-label="Speed" style="display: flex; padding: 4px; border-radius: 12px; background: #1B1F28; border: 1px solid #2A2F3B">
+      <sc-for list="{{ speeds }}" as="s" hint-placeholder-count="3">
+        <button type="button" role="radio" aria-checked="{{ s.on }}" onClick="{{ s.pick }}" style="height: 40px; min-width: 64px; padding: 0 12px; border-radius: 9px; border: none; font: inherit; font-weight: 600; cursor: pointer; background: {{ s.bg }}; color: {{ s.fg }}">{{ s.name }}</button>
+      </sc-for>
+    </div>
+    <button type="button" onClick="{{ toggleWait }}" style="height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid #3A4050; background: none; color: #ECEEF2; font: inherit; cursor: pointer">Move on: <strong style="font-weight: 600; color: #F5C870">{{ waitLabel }}</strong></button>
+    <button type="button" onClick="{{ skip }}" style="height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid #3A4050; background: none; color: #ECEEF2; font: inherit; cursor: pointer">Skip to {{ nextName }}</button>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"heard":{"editor":"enum","options":["clean","string not heard","extra string","other chord"],"default":"string not heard","section":"Prototype"},"stage":{"editor":"enum","options":["String check","Hold","Changes","Mix"],"default":"Mix","section":"Prototype"},"set":{"editor":"enum","options":["A, D, E","Am, C, G","C, G, Am, D"],"default":"Am, C, G","section":"Prototype"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { wait: true, speed: 1, idx: 0 }; }
+  renderVals() {
+    const heard = this.props.heard ?? 'string not heard';
+    const stageName = this.props.stage ?? 'Mix';
+    const stageIdx = Math.max(0, ['String check', 'Hold', 'Changes', 'Mix'].indexOf(stageName));
+    const lib = {
+      A: { frets: [-1, 0, 2, 2, 2, 0], fingers: [0, 0, 1, 2, 3, 0], miss: 5, third: 4, low: 1,
+        missText: 'Your 3rd finger may be touching the high E. Lift it slightly.',
+        extraText: 'The low E string rang. Start your strum from the A string.',
+        wrongName: 'A minor', wrongText: 'Check your 3rd finger is on the B string, fret 2, not fret 1.' },
+      D: { frets: [-1, -1, 0, 2, 3, 2], fingers: [0, 0, 0, 1, 3, 2], miss: 5, third: 5, low: 2,
+        missText: 'Your 3rd finger may lean on the high E. Curl it more.',
+        extraText: 'The low strings rang. Start your strum from the D string.',
+        wrongName: 'D minor', wrongText: 'Check your 2nd finger is on the high E, fret 2, not fret 1.' },
+      E: { frets: [0, 2, 2, 1, 0, 0], fingers: [0, 2, 3, 1, 0, 0], miss: 4, third: 3, low: 0,
+        missText: 'Your 1st finger may touch the B string. Arch it more.',
+        extraText: 'A note outside E rang. Check your 2nd and 3rd fingers are on fret 2.',
+        wrongName: 'E minor', wrongText: 'Add your 1st finger: G string, fret 1.' },
+      Am: { frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0], miss: 5, third: 4, low: 1,
+        missText: 'Your 1st finger may touch the high E. Arch it more.',
+        extraText: 'The low E string rang. Start your strum from the A string.',
+        wrongName: 'A major', wrongText: 'Check your 1st finger is on the B string, fret 1, not fret 2.' },
+      C: { frets: [-1, 3, 2, 0, 1, 0], fingers: [0, 3, 2, 0, 1, 0], miss: 3, third: 4, low: 1,
+        missText: 'Your 2nd finger may lean on the open G string. Come up onto your fingertip.',
+        extraText: 'The low E string rang. Start your strum from the A string.',
+        wrongName: 'C major 7', wrongText: 'Press your 1st finger down on the B string, fret 1.' },
+      G: { frets: [3, 2, 0, 0, 0, 3], fingers: [2, 1, 0, 0, 0, 3], miss: 2, third: 5, low: 0,
+        missText: 'Your 1st finger may touch the open D string. Arch it more.',
+        extraText: 'A note outside G rang. Check your 2nd finger is on the low E, fret 3.',
+        wrongName: 'G6', wrongText: 'Press your 3rd finger on the high E, fret 3.' }
+    };
+    const set = (this.props.set ?? 'Am, C, G').split(', ');
+    const at = (k) => set[((this.state.idx + k) % set.length + set.length) % set.length];
+    const name = at(0);
+    const ch = lib[name];
+    const cyan = '#56D4E8', rose = '#FF7A90';
+    const sNames = ['low E', 'A', 'D', 'G', 'B', 'high E'];
+
+    // Lane: strings drawn high E at top, low E at bottom, like tab
+    const laneTop = 56, gap = 30;
+    const yOf = (stringIdx) => laneTop + (5 - stringIdx) * gap;
+    const laneStrings = sNames.map((n, i) => ({ name: i === 0 || i === 5 ? 'E' : n, y: yOf(i) + 'px', ly: (yOf(i) - 16) + 'px', h: i < 3 ? '2px' : '1px' }));
+    const seq = [[at(-1), 6, 'past'], [at(0), 24, 'now'], [at(1), 42, 'next'], [at(2), 60, 'next'], [at(3), 78, 'next'], [at(4), 96, 'next']];
+    const clean = heard === 'clean';
+    const missString = heard === 'string not heard' ? ch.miss : (heard === 'other chord' ? ch.third : -1);
+    const lane = seq.map((s) => {
+      const c = lib[s[0]];
+      const top = yOf(5), bottom = yOf(c.low);
+      const now = s[2] === 'now', past = s[2] === 'past';
+      const marks = c.frets.map((f, i) => {
+        const y = yOf(i) + 'px';
+        if (f < 0) return { y, t: '×', bg: 'transparent', ring: 'transparent', fg: '#8A92A3' };
+        if (past) return { y, t: String(f), bg: '#1F4A52', ring: cyan, fg: '#D5EEF2' };
+        if (now && i === missString) return { y, t: String(f), bg: '#101217', ring: rose, fg: '#FF9DAE' };
+        if (now) return clean ? { y, t: String(f), bg: cyan, ring: cyan, fg: '#0E2A30' } : { y, t: String(f), bg: '#F5B544', ring: '#F5B544', fg: '#1A1405' };
+        return { y, t: String(f), bg: '#232834', ring: '#4A5162', fg: '#ECEEF2' };
+      });
+      return { name: s[0], x: s[1] + '%', top: top + 'px', h: (bottom - top) + 'px', marks,
+        bg: past ? '#1F4A52' : (now ? '#5A4723' : '#2A2F3B'),
+        labelColor: now ? '#F5C870' : (past ? '#7FA9B3' : '#A6ADBB') };
+    });
+
+    // Diagram
+    const sx = (i) => 30 + i * 36;
+    const status = ch.frets.map((f, i) => {
+      if (i === missString) return 'miss';
+      if (heard === 'extra string' && f < 0) return 'extra';
+      return f < 0 ? 'off' : 'ok';
+    });
+    const bad = (s) => s === 'miss' || s === 'extra';
+    const tops = ch.frets.map((f, i) => ({ x: sx(i) + 'px', mark: status[i] === 'miss' ? '?' : (status[i] === 'extra' ? '!' : (f < 0 ? '×' : (f === 0 ? '○' : ''))), color: bad(status[i]) ? rose : (f < 0 ? '#8A92A3' : cyan) }));
+    const strings = ch.frets.map((f, i) => ({ x: sx(i) + 'px', w: bad(status[i]) ? '4px' : '2px', color: bad(status[i]) ? rose : (status[i] === 'ok' ? '#7FA9B3' : '#5A6172') }));
+    const frets = [1, 2, 3, 4].map((k) => ({ y: (36 + k * 50) + 'px' }));
+    const fretNums = [1, 2, 3, 4].map((k) => ({ n: String(k), y: (36 + (k - 0.5) * 50) + 'px' }));
+    const dots = [];
+    ch.frets.forEach((f, i) => { if (f > 0) { const b = status[i] === 'miss'; dots.push({ x: sx(i) + 'px', y: (36 + (f - 0.5) * 50) + 'px', finger: String(ch.fingers[i]), bg: b ? '#101217' : cyan, ring: b ? rose : cyan, fg: b ? '#FF9DAE' : '#0E2A30' }); } });
+    const names = ['E', 'A', 'D', 'G', 'B', 'E'].map((n, i) => ({ name: n, x: sx(i) + 'px' }));
+
+    let fb;
+    if (clean) fb = { t: 'Clean ' + name, x: 'All strings heard, on the beat. Keep going.', icon: '✓', dot: cyan, bg: '#132A2F', ring: '#1F4A52' };
+    else if (heard === 'string not heard') fb = { t: 'Didn’t hear the ' + sNames[ch.miss] + ' string', x: ch.missText, icon: '?', dot: '#F5B544', bg: '#2A2416', ring: '#5A4723' };
+    else if (heard === 'extra string') fb = { t: 'Extra string rang', x: ch.extraText, icon: '!', dot: '#F5B544', bg: '#2A2416', ring: '#5A4723' };
+    else fb = { t: 'That sounded like ' + ch.wrongName, x: ch.wrongText, icon: '?', dot: '#F5B544', bg: '#2A2416', ring: '#5A4723' };
+    const streak = clean ? 7 : 0;
+    const wait = this.state.wait;
+    const speedNames = ['50%', '75%', '100%'];
+    return {
+      lane, laneStrings,
+      laneLabel: 'Chord lane with the fret to press on each string. Now: ' + name + ', frets ' + ch.frets.map((f) => f < 0 ? 'x' : f).join(' ') + ' from low E to high E. Coming up: ' + [at(1), at(2), at(3)].join(', ') + '.',
+      isClean: clean,
+      tops, strings, frets, fretNums, dots, names,
+      diagramLabel: name + ' chord diagram. ' + fb.t,
+      nextName: at(1),
+      skip: () => this.setState({ idx: this.state.idx + 1 }),
+      fbTitle: fb.t, fbText: fb.x, fbIcon: fb.icon, fbDot: fb.dot, fbBg: fb.bg, fbRing: fb.ring,
+      streak: String(streak),
+      streakCells: Array.from({ length: 10 }, (_, k) => ({ bg: k < streak ? cyan : '#2A2F3B' })),
+      stepDots: [0, 1, 2, 3].map((k) => ({ bg: k <= stageIdx ? '#F5B544' : '#2A2F3B' })),
+      stepLabel: 'Step ' + (stageIdx + 1) + ' of 4 · ' + stageName,
+      isChanges: stageIdx === 2,
+      speeds: speedNames.map((n, i) => ({ name: n, on: i === this.state.speed, bg: i === this.state.speed ? '#F5B544' : 'transparent', fg: i === this.state.speed ? '#1A1405' : '#A6ADBB', pick: () => this.setState({ speed: i }) })),
+      waitLabel: wait ? 'when clean' : 'on the beat',
+      toggleWait: () => this.setState({ wait: !wait })
+    };
+  }
+}
+</script>
+</body>
+</html>

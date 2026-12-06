@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>dc preview</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#101217} #root{width:1280px}</style></head>
+<body><div id="root"></div>
+<script>
+// Minimal stand-in for the design-canvas runtime: {{ path }}, <sc-for list as>, <sc-if value>. Preview only.
+class DCLogic { constructor(props) { this.props = props || {}; this.state = {}; } setState(s) { this.state = { ...this.state, ...s }; draw(); } }
+let comp, tpl;
+const get = (scope, expr) => expr.trim().split('.').reduce((o, k) => (o == null ? o : o[k]), scope);
+const sub = (s, scope) => s.replace(/\{\{([^}]+)\}\}/g, (_, e) => { const v = get(scope, e); return typeof v === 'function' ? '' : String(v); });
+function walk(node, scope, out) {
+  if (node.nodeType === 3) { out.appendChild(document.createTextNode(sub(node.textContent, scope))); return; }
+  if (node.nodeType !== 1) return;
+  const tag = node.tagName.toLowerCase();
+  if (tag === 'sc-for') {
+    const list = get(scope, node.getAttribute('list').replace(/[{}]/g, '')) || [];
+    const as = node.getAttribute('as');
+    for (const item of list) for (const c of node.childNodes) walk(c, { ...scope, [as]: item }, out);
+    return;
+  }
+  if (tag === 'sc-if') { if (get(scope, node.getAttribute('value').replace(/[{}]/g, ''))) for (const c of node.childNodes) walk(c, scope, out); return; }
+  const el = document.createElementNS(node.namespaceURI, node.tagName);
+  for (const a of node.attributes) {
+    if (a.name.toLowerCase() === 'onclick') { const f = get(scope, a.value.replace(/[{}]/g, '')); if (typeof f === 'function') el.addEventListener('click', f); continue; }
+    el.setAttribute(a.name, sub(a.value, scope));
+  }
+  for (const c of node.childNodes) walk(c, scope, el);
+  out.appendChild(el);
+}
+function draw() { const root = document.getElementById('root'); root.innerHTML = ''; const vals = comp.renderVals(); for (const c of tpl.childNodes) walk(c, vals, root); }
+(async () => {
+  const name = new URLSearchParams(location.search).get('f') || 'Play.dc.html';
+  const props = JSON.parse(new URLSearchParams(location.search).get('props') || '{}');
+  const html = await (await fetch(name)).text();
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const xdc = doc.querySelector('x-dc');
+  xdc.querySelector('helmet')?.remove();
+  tpl = xdc;
+  const code = doc.querySelector('script[data-dc-script]').textContent;
+  const Component = new Function('DCLogic', code + '\nreturn Component;')(DCLogic);
+  comp = new Component(props);
+  draw();
+})();
+</script></body></html>

@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Practice</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#101217}
+a{color:#F5B544;text-decoration:none}a:hover{color:#FFD17A}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #101217; color: #ECEEF2; font-family: Inter, system-ui, sans-serif; font-size: 15px; display: flex; flex-direction: column; box-sizing: border-box">
+  <header style="display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; padding: 14px 24px; border-bottom: 1px solid #262B36">
+    <a href="Main.dc.html" aria-label="Back to home" style="width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: #A6ADBB; border: 1px solid #2A2F3B"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></a>
+    <span style="margin-right: auto; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">House of the Rising Sun <span style="font-family: Inter, sans-serif; font-size: 15px; font-weight: 400; color: #A6ADBB">· Verse</span></span>
+    <div role="radiogroup" aria-label="Practice mode" style="display: flex; padding: 4px; border-radius: 12px; background: #1B1F28; border: 1px solid #2A2F3B">
+      <button type="button" role="radio" aria-checked="{{ isWait }}" onClick="{{ setWait }}" style="height: 40px; padding: 0 16px; border-radius: 9px; border: none; font: inherit; font-weight: 500; cursor: pointer; background: {{ waitBg }}; color: {{ waitFg }}">Wait for me</button>
+      <button type="button" role="radio" aria-checked="{{ isAlong }}" onClick="{{ setAlong }}" style="height: 40px; padding: 0 16px; border-radius: 9px; border: none; font: inherit; font-weight: 500; cursor: pointer; background: {{ alongBg }}; color: {{ alongFg }}">Play along</button>
+    </div>
+    <a href="Results.dc.html" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 10px; background: #F5B544; color: #1A1405; font-weight: 600"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1A1405" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>Done</a>
+  </header>
+
+  <sc-if value="{{ isMic }}" hint-placeholder-val="{{ false }}">
+    <div style="padding: 10px 24px; background: #1B2530; border-bottom: 1px solid #2B4255; color: #D5E4EE; font-size: 14px">Microphone mode · backing plays in your headphones</div>
+  </sc-if>
+
+  <section aria-label="Where you are in the verse" style="padding: 18px 24px 0">
+    <div style="display: flex; gap: 8px">
+      <sc-for list="{{ barTiles }}" as="t" hint-placeholder-count="8">
+        <div style="flex: 1; min-width: 0; height: 64px; border-radius: 12px; background: {{ t.bg }}; border: 2px solid {{ t.ring }}; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+          <span style="font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600; line-height: 1; color: {{ t.fg }}">{{ t.name }}</span>
+          <span style="display: flex; gap: 4px" aria-hidden="true"><sc-for list="{{ t.ticks }}" as="k" hint-placeholder-count="6"><span style="width: 7px; height: 7px; border-radius: 50%; background: {{ k.bg }}; box-shadow: inset 0 0 0 1.5px {{ k.ring }}"></span></sc-for></span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <main style="flex: 1; display: flex; flex-wrap: wrap; gap: 28px 44px; align-items: center; justify-content: center; padding: 18px 32px 20px; box-sizing: border-box">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+      <span style="font-size: 15px; font-weight: 600; color: #F5C870">Hold {{ nowName }}</span>
+      <div style="position: relative; width: 300px; height: 330px" role="img" aria-label="{{ bigLabel }}">
+        <sc-for list="{{ bFretNums }}" as="fn" hint-placeholder-count="4"><span style="position: absolute; left: 0; top: {{ fn.y }}; width: 20px; margin-top: -9px; text-align: center; font-size: 12px; color: #8A92A3">{{ fn.n }}</span></sc-for>
+        <sc-for list="{{ bTops }}" as="t" hint-placeholder-count="6"><span style="position: absolute; top: 0; left: {{ t.x }}; width: 28px; margin-left: -14px; text-align: center; font-size: 18px; font-weight: 600; line-height: 26px; color: {{ t.color }}">{{ t.mark }}</span></sc-for>
+        <span style="position: absolute; top: 32px; left: 40px; width: 220px; height: 8px; border-radius: 2px; background: #ECEEF2"></span>
+        <sc-for list="{{ bFrets }}" as="f" hint-placeholder-count="4"><span style="position: absolute; left: 40px; width: 220px; height: 2px; top: {{ f.y }}; background: #4A5162"></span></sc-for>
+        <sc-for list="{{ bStrings }}" as="s" hint-placeholder-count="6"><span style="position: absolute; top: 37px; height: 236px; left: {{ s.x }}; width: {{ s.w }}; margin-left: {{ s.ml }}; border-radius: 2px; background: {{ s.color }}"></span></sc-for>
+        <sc-for list="{{ bDots }}" as="d" hint-placeholder-count="3">
+          <span style="position: absolute; left: {{ d.x }}; top: {{ d.y }}; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: {{ d.bg }}; border: 3px solid {{ d.ring }}; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: {{ d.fg }}; font-weight: 700; font-size: 17px">{{ d.finger }}</span>
+        </sc-for>
+        <sc-for list="{{ bNames }}" as="n" hint-placeholder-count="6"><span style="position: absolute; top: 282px; left: {{ n.x }}; width: 36px; margin-left: -18px; text-align: center; font-size: 13px; font-weight: {{ n.weight }}; color: {{ n.color }}">{{ n.name }}</span></sc-for>
+        <span style="position: absolute; top: 304px; left: {{ pickX }}; width: 60px; margin-left: -30px; height: 24px; border-radius: 12px; background: #F5B544; color: #1A1405; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center">Pick ▲</span>
+      </div>
+      <span style="font-size: 13px; color: #A6ADBB">Thickest string on the left · numbers are your fingers</span>
+    </div>
+
+    <div style="flex: 0 1 470px; min-width: 320px; display: flex; flex-direction: column; gap: 18px">
+      <div>
+        <div style="font-size: 14px; color: #A6ADBB; margin-bottom: 10px">Pick one string at a time, left to right</div>
+        <div style="display: flex; gap: 8px" role="list" aria-label="{{ pickListLabel }}">
+          <sc-for list="{{ picks }}" as="p" hint-placeholder-count="6">
+            <div role="listitem" style="flex: 1; min-width: 0; padding: 10px 4px 8px; border-radius: 12px; background: {{ p.bg }}; border: 2px solid {{ p.ring }}; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px">
+              <span style="position: relative; width: 40px; height: 30px" aria-hidden="true">
+                <sc-for list="{{ p.lines }}" as="l" hint-placeholder-count="6"><span style="position: absolute; top: 0; bottom: 0; left: {{ l.x }}; width: {{ l.w }}; border-radius: 1px; background: {{ l.color }}"></span></sc-for>
+              </span>
+              <span style="font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600; color: {{ p.fg }}">{{ p.fret }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 14px; align-items: flex-start; padding: 16px 20px; border-radius: 16px; background: {{ fbBg }}; border: 1px solid {{ fbRing }}" role="status">
+        <span style="flex: 0 0 32px; height: 32px; border-radius: 50%; background: {{ fbDot }}; color: #101217; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px" aria-hidden="true">{{ fbIcon }}</span>
+        <span style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 20px; font-weight: 600">{{ fbTitle }}</span><span style="font-size: 16px; color: #C9CED8; line-height: 1.45">{{ fbText }}</span></span>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; opacity: .85">
+      <span style="font-size: 14px; color: #A6ADBB">Next: <strong style="color: #ECEEF2; font-weight: 600">{{ nextName }}</strong></span>
+      <div style="position: relative; width: 150px; height: 170px" role="img" aria-label="{{ nextLabel }}">
+        <span style="position: absolute; top: 14px; left: 20px; width: 110px; height: 5px; border-radius: 2px; background: #C9CED8"></span>
+        <sc-for list="{{ nTops }}" as="t" hint-placeholder-count="6"><span style="position: absolute; top: 0; left: {{ t.x }}; width: 16px; margin-left: -8px; text-align: center; font-size: 11px; line-height: 12px; color: {{ t.color }}">{{ t.mark }}</span></sc-for>
+        <sc-for list="{{ nFrets }}" as="f" hint-placeholder-count="4"><span style="position: absolute; left: 20px; width: 110px; height: 1px; top: {{ f.y }}; background: #4A5162"></span></sc-for>
+        <sc-for list="{{ nStrings }}" as="s" hint-placeholder-count="6"><span style="position: absolute; top: 18px; height: 132px; left: {{ s.x }}; width: {{ s.w }}; margin-left: {{ s.ml }}; background: #5A6172"></span></sc-for>
+        <sc-for list="{{ nDots }}" as="d" hint-placeholder-count="3"><span style="position: absolute; left: {{ d.x }}; top: {{ d.y }}; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #7FA9B3; color: #0E2A30; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{ d.finger }}</span></sc-for>
+      </div>
+      <span style="font-size: 13px; color: #A6ADBB">{{ nextWhen }}</span>
+    </div>
+  </main>
+
+  <footer style="display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; justify-content: center; padding: 16px 24px; border-top: 1px solid #262B36; background: #15181F; position: relative">
+    <button type="button" aria-label="Restart the verse" style="width: 48px; height: 48px; border-radius: 50%; border: 1px solid #3A4050; background: none; color: #ECEEF2; cursor: pointer; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4v6h6"/><path d="M4 10a8 8 0 112 6"/></svg></button>
+    <button type="button" onClick="{{ togglePlay }}" aria-label="{{ playLabel }}" style="width: 64px; height: 64px; border-radius: 50%; border: none; background: #F5B544; cursor: pointer; display: flex; align-items: center; justify-content: center">
+      <sc-if value="{{ playing }}" hint-placeholder-val="{{ true }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="#1A1405" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg></sc-if>
+      <sc-if value="{{ paused }}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="#1A1405" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></sc-if>
+    </button>
+    <div style="display: flex; align-items: center; gap: 8px" role="group" aria-label="Speed">
+      <button type="button" onClick="{{ slower }}" aria-label="Slower" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #3A4050; background: none; color: #ECEEF2; font: inherit; font-size: 20px; cursor: pointer">−</button>
+      <span style="min-width: 80px; text-align: center; font-weight: 600">{{ speed }}% speed</span>
+      <button type="button" onClick="{{ faster }}" aria-label="Faster" style="width: 44px; height: 44px; border-radius: 10px; border: 1px solid #3A4050; background: none; color: #ECEEF2; font: inherit; font-size: 20px; cursor: pointer">+</button>
+    </div>
+    <button type="button" onClick="{{ toggleSound }}" aria-expanded="{{ soundOpen }}" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #3A4050; background: none; color: #ECEEF2; font: inherit; cursor: pointer">Sound</button>
+    <sc-if value="{{ soundOpen }}" hint-placeholder-val="{{ false }}">
+      <div style="position: absolute; bottom: 84px; right: calc(50% - 300px); width: 260px; padding: 16px; border-radius: 14px; background: #232834; border: 1px solid #3A4050; display: flex; flex-direction: column; gap: 12px">
+        <label style="display: flex; justify-content: space-between; align-items: center">Metronome<input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #F5B544"></label>
+        <label style="display: flex; justify-content: space-between; align-items: center">Count-in<input type="checkbox" checked style="width: 20px; height: 20px; accent-color: #F5B544"></label>
+        <label style="display: flex; flex-direction: column; gap: 6px">Backing volume<input type="range" min="0" max="100" value="60" style="accent-color: #F5B544"></label>
+      </div>
+    </sc-if>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"input":{"editor":"enum","options":["amp","mic"],"default":"amp","section":"Prototype"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { mode: 'wait', playing: true, speed: 70, sound: false }; }
+  renderVals() {
+    const { mode, playing, speed, sound } = this.state;
+    const wait = mode === 'wait';
+    const cyan = '#56D4E8', amber = '#F5B544', rose = '#FF7A90';
+    // Strings are numbered 0 = thickest (low E) to 5 = thinnest (high E), left to right, like the chord drill.
+    const where = ['thickest', '2nd thickest', '3rd thickest', '3rd thinnest', '2nd thinnest', 'thinnest'];
+    const sName = ['E', 'A', 'D', 'G', 'B', 'E'];
+    const lib = {
+      Am: { frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0], picks: [1, 2, 3, 4, 3, 2] },
+      C: { frets: [-1, 3, 2, 0, 1, 0], fingers: [0, 3, 2, 0, 1, 0], picks: [1, 2, 3, 4, 3, 2] },
+      D: { frets: [-1, -1, 0, 2, 3, 2], fingers: [0, 0, 0, 1, 3, 2], picks: [2, 3, 4, 5, 4, 3] },
+      F: { frets: [-1, -1, 3, 2, 1, 1], fingers: [0, 0, 3, 2, 1, 1], picks: [2, 3, 4, 5, 4, 3] },
+      E: { frets: [0, 2, 2, 1, 0, 0], fingers: [0, 2, 3, 1, 0, 0], picks: [0, 2, 3, 4, 3, 2] }
+    };
+    const verse = ['Am', 'C', 'D', 'F', 'Am', 'C', 'E', 'E'];
+    const bar = 1, step = wait ? 0 : 3;
+    const lastBar = ['hit', 'hit', 'hit', 'miss', 'hit', 'hit'];
+    const nowName = verse[bar], ch = lib[nowName], nextName = verse[bar + 1], nx = lib[nextName];
+    const pickString = ch.picks[step];
+    const fretText = (f) => (f === 0 ? 'open' : 'fret ' + f);
+
+    const barTiles = verse.map((name, b) => {
+      const past = b < bar, now = b === bar;
+      const ticks = Array.from({ length: 6 }, (_, k) => {
+        if (past) return lastBar[k] === 'hit' ? { bg: cyan, ring: cyan } : { bg: 'transparent', ring: rose };
+        if (now) return k < step ? { bg: cyan, ring: cyan } : k === step ? { bg: amber, ring: amber } : { bg: 'transparent', ring: '#5A6172' };
+        return { bg: 'transparent', ring: '#3A4050' };
+      });
+      return { name, ticks, bg: now ? '#2A2416' : '#15181F', ring: now ? amber : (past ? '#1F4A52' : '#262B36'), fg: now ? '#F5C870' : (past ? '#7FA9B3' : '#A6ADBB') };
+    });
+
+    const box = (c, x0, gap, top, rowH, pick) => {
+      const sx = (i) => x0 + i * gap;
+      const thick = (i, big) => (big ? [5, 4, 3.5, 3, 2.5, 2][i] : [3, 2.5, 2, 2, 1.5, 1.5][i]);
+      const big = pick !== undefined;
+      return {
+        tops: c.frets.map((f, i) => ({ x: sx(i) + 'px', mark: f < 0 ? '×' : (f === 0 ? '○' : ''), color: f < 0 ? '#8A92A3' : (i === pick ? amber : cyan) })),
+        frets: [1, 2, 3, 4].map((k) => ({ y: (top + k * rowH) + 'px' })),
+        fretNums: [1, 2, 3, 4].map((k) => ({ n: String(k), y: (top + (k - 0.5) * rowH) + 'px' })),
+        strings: c.frets.map((f, i) => {
+          const w = i === pick ? thick(i, big) + 3 : thick(i, big);
+          return { x: sx(i) + 'px', w: w + 'px', ml: (-w / 2) + 'px', color: i === pick ? amber : (f < 0 ? '#3A4050' : '#7FA9B3') };
+        }),
+        dots: c.frets.flatMap((f, i) => (f > 0 ? [{ x: sx(i) + 'px', y: (top + (f - 0.5) * rowH) + 'px', finger: String(c.fingers[i]), bg: cyan, ring: i === pick ? amber : cyan, fg: '#0E2A30' }] : [])),
+        names: sName.map((n, i) => ({ name: n, x: sx(i) + 'px', color: i === pick ? '#F5C870' : '#A6ADBB', weight: i === pick ? '700' : '400' }))
+      };
+    };
+    const B = box(ch, 50, 40, 40, 58, pickString);
+    const N = box(nx, 25, 20, 18, 33);
+
+    const picks = ch.picks.map((s, k) => {
+      const st = k < step ? 'done' : (k === step ? 'now' : 'todo');
+      const lines = [0, 1, 2, 3, 4, 5].map((i) => ({ x: (2 + i * 7) + 'px', w: (i === s ? 3.5 : [2, 1.8, 1.5, 1.2, 1, 1][i]) + 'px', color: i === s ? (st === 'done' ? cyan : st === 'now' ? amber : '#ECEEF2') : '#3A4050' }));
+      return {
+        lines, fret: ch.frets[s] === 0 ? 'open' : 'fret ' + ch.frets[s],
+        bg: st === 'now' ? '#2A2416' : (st === 'done' ? '#132A2F' : '#15181F'),
+        ring: st === 'now' ? amber : (st === 'done' ? '#1F4A52' : '#262B36'),
+        fg: st === 'now' ? '#F5C870' : (st === 'done' ? '#7FA9B3' : '#C9CED8')
+      };
+    });
+
+    const fb = wait
+      ? { t: 'Pick the ' + where[pickString] + ' string, ' + fretText(ch.frets[pickString]), x: 'That’s the ' + sName[pickString] + ' string, with your ' + ['', 'index', 'middle', 'ring', 'little'][ch.fingers[pickString]] + ' finger on fret ' + ch.frets[pickString] + '. The song waits until it hears this note.', icon: '♪', dot: amber, bg: '#2A2416', ring: '#5A4723' }
+      : { t: 'Nice, on time', x: 'One note missed in the last bar: the 2nd thinnest string (B), fret 1.', icon: '✓', dot: cyan, bg: '#132A2F', ring: '#1F4A52' };
+
+    const on = amber, off = 'transparent';
+    return {
+      barTiles, nowName, nextName,
+      bTops: B.tops, bFrets: B.frets, bFretNums: B.fretNums, bStrings: B.strings, bDots: B.dots, bNames: B.names,
+      pickX: (50 + pickString * 40) + 'px',
+      bigLabel: 'Hold ' + nowName + '. Pick the ' + where[pickString] + ' string (' + sName[pickString] + '), ' + fretText(ch.frets[pickString]) + '.',
+      nTops: N.tops, nFrets: N.frets, nStrings: N.strings, nDots: N.dots,
+      nextLabel: 'Next chord: ' + nextName,
+      nextWhen: wait ? 'after these 6 notes' : 'in 3 notes',
+      picks,
+      pickListLabel: 'Pick order for ' + nowName + ': ' + ch.picks.map((s) => where[s] + ' ' + fretText(ch.frets[s])).join(', '),
+      fbTitle: fb.t, fbText: fb.x, fbIcon: fb.icon, fbDot: fb.dot, fbBg: fb.bg, fbRing: fb.ring,
+      isWait: wait, isAlong: !wait,
+      waitBg: wait ? on : off, waitFg: wait ? '#1A1405' : '#A6ADBB',
+      alongBg: wait ? off : on, alongFg: wait ? '#A6ADBB' : '#1A1405',
+      setWait: () => this.setState({ mode: 'wait' }),
+      setAlong: () => this.setState({ mode: 'along' }),
+      isMic: (this.props.input ?? 'amp') === 'mic',
+      playing, paused: !playing, playLabel: playing ? 'Pause' : 'Play',
+      togglePlay: () => this.setState({ playing: !playing }),
+      speed,
+      slower: () => this.setState({ speed: Math.max(40, speed - 10) }),
+      faster: () => this.setState({ speed: Math.min(120, speed + 10) }),
+      soundOpen: sound,
+      toggleSound: () => this.setState({ sound: !sound })
+    };
+  }
+}
+</script>
+</body>
+</html>
