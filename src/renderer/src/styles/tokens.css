@@ -1,0 +1,76 @@
+/* Design tokens, taken from the design screens in design/*.dc.html.
+   Colour rules (design/canvas.json): amber = actions and brand, cyan = hit / in tune,
+   rose with an X = miss. Hit and miss also differ in lightness and shape. */
+
+:root {
+  /* Grounds and surfaces */
+  --color-ground: #101217;
+  --color-surface: #1b1f28;
+  --color-surface-sunken: #15181f;
+  --color-surface-raised: #232834;
+
+  /* Lines (borders and dividers) */
+  --color-line: #262b36;
+  --color-line-strong: #2a2f3b;
+  --color-line-muted: #3a4050;
+  --color-line-faint: #4a5162;
+
+  /* Text */
+  --color-text: #eceef2;
+  --color-text-soft: #c9ced8;
+  --color-muted: #a6adbb;
+  --color-dim: #8a92a3;
+
+  /* Amber: actions and brand */
+  --color-amber: #f5b544;
+  --color-amber-hover: #ffd17a;
+  --color-amber-soft: #f5c870;
+  --color-amber-ground: #2a2416;
+  --color-amber-line: #5a4723;
+  --color-on-amber: #1a1405;
+
+  /* Cyan: hit, in tune, ready */
+  --color-cyan: #56d4e8;
+  --color-cyan-ground: #132a2f;
+  --color-cyan-line: #1f4a52;
+  --color-cyan-text: #d5eef2;
+
+  /* Rose: miss (always with an X as well) */
+  --color-rose: #ff7a90;
+  --color-rose-soft: #ff9dae;
+
+  /* Type */
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 22px;
+  --text-3xl: 36px;
+  --text-4xl: 40px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Radii */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  /* Sizes */
+  --hit-target: 44px;
+  --content-width: 1040px;
+}

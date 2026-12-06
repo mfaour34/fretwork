@@ -1,0 +1,13 @@
+node_modules/
+out/
+dist/
+release/
+coverage/
+test-results/
+playwright-report/
+spikes/
+design/
+fixtures/
+package-lock.json
+# Hand-written docs keep their own formatting.
+*.md

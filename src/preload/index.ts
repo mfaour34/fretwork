@@ -1,0 +1,25 @@
+// Preload: the only bridge between the page and the main process.
+// Runs sandboxed with context isolation, so it exposes a small typed API and nothing else.
+
+import { contextBridge, ipcRenderer } from 'electron';
+import { type FretworkApi, IPC } from '../shared/ipc';
+
+const api: FretworkApi = {
+  app: {
+    version: () => ipcRenderer.invoke(IPC.appVersion),
+  },
+  store: {
+    readGlobal: (key) => ipcRenderer.invoke(IPC.storeReadGlobal, key),
+    writeGlobal: (key, doc) => ipcRenderer.invoke(IPC.storeWriteGlobal, key, doc),
+    readProfile: (profileId, key) => ipcRenderer.invoke(IPC.storeReadProfile, profileId, key),
+    writeProfile: (profileId, key, doc) =>
+      ipcRenderer.invoke(IPC.storeWriteProfile, profileId, key, doc),
+  },
+  profiles: {
+    list: () => ipcRenderer.invoke(IPC.profilesList),
+    getActive: () => ipcRenderer.invoke(IPC.profilesGetActive),
+    setActive: (id) => ipcRenderer.invoke(IPC.profilesSetActive, id),
+  },
+};
+
+contextBridge.exposeInMainWorld('fretwork', api);

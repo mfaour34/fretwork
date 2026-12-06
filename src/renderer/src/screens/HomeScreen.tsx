@@ -1,0 +1,56 @@
+import { hrefFor } from '../app/routes';
+import { PlayIcon } from '../components/icons';
+import { TopNav } from '../components/TopNav';
+
+// Placeholder data from Main.dc.html. M5 generates today's plan; M2 fills in the input.
+const PLAN = [
+  { title: 'Chords: E, then A to D', detail: '8 min · repeat until clean' },
+  { title: 'Song: House of the Rising Sun', detail: '6 min · verse, wait for me' },
+];
+
+const TILES = [
+  { to: 'chords', title: 'Chords', detail: '2 mastered · E is next' },
+  { to: 'import', title: 'Songs', detail: '4 songs · add a Guitar Pro file' },
+  { to: 'setup', title: 'Amp or mic', detail: 'Using the amp over USB' },
+] as const;
+
+export function HomeScreen() {
+  return (
+    <div className="screen">
+      <TopNav current="home" />
+      <main className="home">
+        <div className="home__intro">
+          <h1>Welcome back</h1>
+          <p>Today&apos;s practice takes about 15 minutes.</p>
+        </div>
+
+        <section className="plan" aria-label="Today's practice">
+          <ol className="plan__steps">
+            {PLAN.map((step, i) => (
+              <li key={step.title} className="plan__step" data-current={i === 0}>
+                <span className="plan__number">{i + 1}</span>
+                <span className="plan__text">
+                  <span className="plan__title">{step.title}</span>
+                  <span className="plan__detail">{step.detail}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <a href={hrefFor('chord-drill')} className="start-button">
+            <PlayIcon />
+            Start practice
+          </a>
+        </section>
+
+        <div className="tiles">
+          {TILES.map((tile) => (
+            <a key={tile.to} href={hrefFor(tile.to)} className="tile">
+              <span className="tile__title">{tile.title}</span>
+              <span className="tile__detail">{tile.detail}</span>
+            </a>
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}

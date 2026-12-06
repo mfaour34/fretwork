@@ -1,0 +1,19 @@
+# electron-builder config. M1 builds an unpacked Windows app ("dir" target) in CI;
+# the NSIS installer comes in M5.
+appId: app.fretwork.desktop
+productName: Fretwork
+copyright: Private use only
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+asar: true
+# No native modules, so there is nothing to rebuild.
+npmRebuild: false
+win:
+  target:
+    - target: dir
+      arch:
+        - x64

@@ -1,11 +1,58 @@
-# Guitar learning app
+# Fretwork: guitar learning app
 
-A private Windows desktop app (Electron) that teaches two beginners guitar: chords first, then songs. It listens through a Fender Mustang LT25 over USB, or through a microphone.
+A private Windows desktop app (Electron) that teaches two beginners guitar: chords first, then songs. It listens through a Fender Mustang LT25 over USB, or through a microphone. "Fretwork" is a placeholder name.
 
 - `guitar-app-implementation-plan.md`: the plan and its milestones (M0 spikes, then M1 to M5).
 - `guitar-app-research-v2.md`: the research behind it.
+- `docs/agent-brief.md`: rules for everyone working on the repo. `docs/milestones/`: notes per milestone.
+- `design/`: the design screens (reference for layout, wording, colours and chord data).
 - `spikes/`: throwaway test pages from M0, with their results.
 - `fixtures/`: test files (Guitar Pro samples from alphaTab's test data under MPL-2.0; see `fixtures/gp/alphatab-test-data/SOURCE.md`).
 - Design canvas: https://claude.ai/artifact/LJg8WMHzXT7XoTDnyTgRCy
 
-Node runs in WSL (Ubuntu, nvm).
+## Code layout
+
+- `src/main/`: Electron main process: window, media permission handler, store (JSON files in the `userData` folder, one folder per player), IPC.
+- `src/preload/`: the typed `window.fretwork` API, exposed with `contextBridge`.
+- `src/renderer/`: React screens, components and design tokens (`src/styles/tokens.css`).
+- `src/shared/`: types shared by all three (data model, store documents, IPC).
+- `e2e/`: Playwright smoke tests that launch the built app.
+
+## Developing
+
+Node runs only in WSL (Ubuntu, Node 24 via nvm), not on Windows. Run every command from the repo in WSL:
+
+```sh
+cd /mnt/c/Users/mohdf/Documents/guitar-app
+npm ci                    # install exactly what package-lock.json says
+npm run dev               # the app with hot reload; in WSL use: npm run dev -- --noSandbox
+npm run typecheck         # TypeScript, strict
+npm run lint              # ESLint
+npm run format            # Prettier (format:check only checks)
+npm test                  # unit tests (Vitest, headless)
+npm run build             # build into out/
+npm run test:e2e          # Playwright smoke test against out/ (build first; needs WSLg in WSL)
+npm run dist:dir          # package the unpacked Windows app into release/win-unpacked/
+```
+
+From a Windows terminal, wrap a command like this:
+
+```sh
+wsl.exe -e bash -lic 'cd /mnt/c/Users/mohdf/Documents/guitar-app && npm test'
+```
+
+Electron windows from WSL open through WSLg when it is available; unit tests never need a window.
+
+## CI builds the Windows app
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `build` and `main`, on `windows-latest` with Node 24:
+
+1. install, typecheck, lint, format check, unit tests, build
+2. the Playwright smoke test against the built app
+3. electron-builder packages the unpacked Windows app and uploads it as the `Fretwork-win-x64-unpacked` artifact. Download it from the run's page, unzip, and start `Fretwork.exe`.
+
+The NSIS installer comes in M5.
+
+## Data
+
+The app keeps its data in `%APPDATA%\Fretwork`: `settings.json` (active player), `devices.json` (inputs on this PC), and `profiles/p1/`, `profiles/p2/` (one folder per player). Every file is plain JSON with a `schemaVersion`, written atomically. Set `FRETWORK_USER_DATA` to use another folder.
