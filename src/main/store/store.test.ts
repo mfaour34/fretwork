@@ -1,11 +1,47 @@
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type * as FsPromises from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DevicesDoc, SCHEMA_VERSION } from '../../shared/store-types';
 import { writeJsonAtomic } from './atomic';
 import { NewerSchemaError } from './schema';
 import { Store, StoreError } from './store';
+
+// Lets a test make the temp-file write or the rename fail, as a full disk or a locked file would.
+const fsFaults = vi.hoisted(() => ({
+  /** Fail this many renames of a temp file with this code. */
+  rename: { code: '', times: 0 },
+  /** Write half the data to the temp file, then fail. */
+  write: false,
+}));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof FsPromises>();
+  const fail = (code: string) => Object.assign(new Error(`mock ${code}`), { code });
+  return {
+    ...real,
+    rename: async (from: string, to: string) => {
+      if (fsFaults.rename.times > 0 && from.endsWith('.tmp')) {
+        fsFaults.rename.times--;
+        throw fail(fsFaults.rename.code);
+      }
+      return real.rename(from, to);
+    },
+    open: async (...args: Parameters<typeof real.open>) => {
+      const handle = await real.open(...args);
+      if (!fsFaults.write) return handle;
+      return {
+        writeFile: async (data: string) => {
+          await handle.writeFile(data.slice(0, Math.floor(data.length / 2)));
+          throw fail('ENOSPC');
+        },
+        sync: () => handle.sync(),
+        close: () => handle.close(),
+      };
+    },
+  };
+});
 
 const NOW = new Date('2026-12-06T12:00:00.000Z');
 
@@ -37,6 +73,8 @@ const device: DevicesDoc['inputs'][number] = {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'fretwork-store-'));
   warnings = [];
+  fsFaults.rename = { code: '', times: 0 };
+  fsFaults.write = false;
 });
 
 afterEach(async () => {
@@ -82,6 +120,29 @@ describe('Store defaults', () => {
     });
     await makeStore().ensureProfiles();
     expect((await makeStore().readProfile('p1', 'profile')).name).toBe('Sam');
+  });
+
+  it('re-creates a profile.json that is valid JSON but the wrong shape, straight away', async () => {
+    await mkdir(join(root, 'profiles', 'p2'), { recursive: true });
+    await writeFile(
+      join(root, 'profiles', 'p2', 'profile.json'),
+      JSON.stringify({ schemaVersion: 1, name: 42 }),
+    );
+    await makeStore().ensureProfiles();
+    expect(await readRaw('profiles', 'p2', 'profile.json')).toMatchObject({
+      id: 'p2',
+      name: 'Player 2',
+    });
+    const files = await readdir(join(root, 'profiles', 'p2'));
+    expect(files.some((f) => f.startsWith('profile.json.corrupt-'))).toBe(true);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('re-creates a profile.json that is not valid JSON', async () => {
+    await mkdir(join(root, 'profiles', 'p1'), { recursive: true });
+    await writeFile(join(root, 'profiles', 'p1', 'profile.json'), '{"id": "p1", "na');
+    await makeStore().ensureProfiles();
+    expect(await readRaw('profiles', 'p1', 'profile.json')).toMatchObject({ id: 'p1' });
   });
 });
 
@@ -220,18 +281,65 @@ describe('Store robustness', () => {
     expect(all.filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
-  it('keeps the old file when the new data cannot be written', async () => {
-    const file = join(root, 'devices.json');
-    await writeJsonAtomic(file, { schemaVersion: 1, selectedDeviceId: null, inputs: [] });
-    const circular: Record<string, unknown> = {};
-    circular.self = circular;
-    await expect(writeJsonAtomic(file, circular)).rejects.toThrow();
-    expect(await readRaw('devices.json')).toEqual({
-      schemaVersion: 1,
-      selectedDeviceId: null,
-      inputs: [],
+  describe('keeps the old file when the new data cannot be written', () => {
+    const original = { schemaVersion: 1, selectedDeviceId: null, inputs: [] };
+    const update = { schemaVersion: 1, selectedDeviceId: 'abc', inputs: [device] };
+    const file = (): string => join(root, 'devices.json');
+
+    async function expectOriginalKept(): Promise<void> {
+      expect(await readRaw('devices.json')).toEqual(original);
+      expect((await readdir(root)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+    }
+
+    beforeEach(async () => {
+      await writeJsonAtomic(file(), original);
     });
-    expect((await readdir(root)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+
+    it('when the data cannot be turned into JSON', async () => {
+      const circular: Record<string, unknown> = {};
+      circular.self = circular;
+      await expect(writeJsonAtomic(file(), circular)).rejects.toThrow();
+      await expectOriginalKept();
+    });
+
+    it('when writing the temp file fails half-way (disk full)', async () => {
+      fsFaults.write = true;
+      await expect(makeStore().writeGlobal('devices', update)).rejects.toMatchObject({
+        code: 'ENOSPC',
+      });
+      await expectOriginalKept();
+    });
+
+    it('when the rename fails', async () => {
+      fsFaults.rename = { code: 'EXDEV', times: 1 };
+      await expect(makeStore().writeGlobal('devices', update)).rejects.toMatchObject({
+        code: 'EXDEV',
+      });
+      await expectOriginalKept();
+    });
+
+    it('when Windows keeps the file locked through every retry', async () => {
+      fsFaults.rename = { code: 'EPERM', times: 100 };
+      await expect(makeStore().updateGlobal('devices', () => update)).rejects.toMatchObject({
+        code: 'EPERM',
+      });
+      await expectOriginalKept();
+    });
+
+    it('but retries a briefly locked file and then succeeds', async () => {
+      fsFaults.rename = { code: 'EBUSY', times: 2 };
+      await makeStore().writeGlobal('devices', update);
+      expect(fsFaults.rename.times).toBe(0);
+      expect(await readRaw('devices.json')).toEqual(update);
+    });
+  });
+
+  it('keeps working after a failed write', async () => {
+    const store = makeStore();
+    fsFaults.write = true;
+    await expect(store.setActiveProfile('p2')).rejects.toThrow();
+    fsFaults.write = false;
+    expect((await store.setActiveProfile('p2')).id).toBe('p2');
   });
 
   it('serialises concurrent writes to the same file', async () => {
@@ -246,6 +354,59 @@ describe('Store robustness', () => {
     await Promise.all(writes);
     expect((await store.readGlobal('devices')).selectedDeviceId).toBe('device-19');
     expect((await readdir(root)).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe('Store updates', () => {
+  it('lands two concurrent updates of devices.json', async () => {
+    const store = makeStore();
+    await Promise.all([
+      store.saveInput(device),
+      store.selectInput('abc'),
+      store.saveInput({ ...device, deviceId: 'mic', kind: 'mic', timingWindowMs: 120 }),
+    ]);
+    const devices = await makeStore().readGlobal('devices');
+    expect(devices.selectedDeviceId).toBe('abc');
+    expect(devices.inputs.map((i) => i.deviceId).sort()).toEqual(['abc', 'mic']);
+  });
+
+  it('lands every one of many concurrent read-modify-write updates', async () => {
+    const store = makeStore();
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        store.updateProfile('p1', 'chordProgress', (doc) => ({
+          ...doc,
+          chords: [...doc.chords, { name: `C${i}`, bestPerMinute: i, cleanRate: 0, state: 'new' }],
+        })),
+      ),
+    );
+    expect((await store.readProfile('p1', 'chordProgress')).chords).toHaveLength(10);
+  });
+
+  it('switching player concurrently with a device change keeps both', async () => {
+    const store = makeStore();
+    await Promise.all([store.setActiveProfile('p2'), store.saveInput(device)]);
+    expect((await store.getActiveProfile()).id).toBe('p2');
+    expect((await store.readGlobal('devices')).inputs).toHaveLength(1);
+  });
+
+  it('replaces an input with the same device id', async () => {
+    const store = makeStore();
+    await store.saveInput(device);
+    const devices = await store.saveInput({ ...device, latencyMs: 20 });
+    expect(devices.inputs).toEqual([{ ...device, latencyMs: 20 }]);
+  });
+
+  it('refuses an update that produces a malformed document', async () => {
+    const store = makeStore();
+    await store.selectInput('abc');
+    await expect(
+      store.updateGlobal('devices', (d) => ({ ...d, inputs: 'none' }) as never),
+    ).rejects.toThrow(StoreError);
+    await expect(store.saveInput({ ...device, sampleRate: Number.NaN })).rejects.toThrow(
+      StoreError,
+    );
+    expect((await store.readGlobal('devices')).selectedDeviceId).toBe('abc');
   });
 
   it('creates missing folders when writing', async () => {

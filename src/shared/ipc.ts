@@ -1,6 +1,8 @@
 // IPC channel names and the API the preload exposes to the renderer as `window.fretwork`.
 
+import type { InputProfile } from './model';
 import type {
+  DevicesDoc,
   GlobalDocKey,
   GlobalDocs,
   ProfileDoc,
@@ -18,9 +20,9 @@ export const IPC = {
   profilesList: 'profiles:list',
   profilesGetActive: 'profiles:get-active',
   profilesSetActive: 'profiles:set-active',
+  devicesSaveInput: 'devices:save-input',
+  devicesSelect: 'devices:select',
 } as const;
-
-export type IpcChannel = (typeof IPC)[keyof typeof IPC];
 
 export interface FretworkApi {
   app: {
@@ -40,5 +42,15 @@ export interface FretworkApi {
     list(): Promise<ProfileDoc[]>;
     getActive(): Promise<ProfileDoc>;
     setActive(id: ProfileId): Promise<ProfileDoc>;
+  };
+  /**
+   * devices.json changes as single read-modify-write steps in the main process, so a
+   * calibration result and a device choice saved at the same moment both land.
+   */
+  devices: {
+    /** Adds the input, or replaces the one with the same deviceId. */
+    saveInput(input: InputProfile): Promise<DevicesDoc>;
+    /** Chooses the input to use on this PC; null clears the choice. */
+    select(deviceId: string | null): Promise<DevicesDoc>;
   };
 }

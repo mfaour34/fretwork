@@ -2,6 +2,7 @@
 // The checks are deliberately light: enough to catch a corrupt or foreign file,
 // not a full schema language.
 
+import type { InputProfile } from '../../shared/model';
 import {
   type GlobalDocKey,
   type GlobalDocs,
@@ -19,12 +20,35 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const INPUT_KINDS = ['usb-amp', 'mic'];
+const OUTPUTS = ['headphones', 'speakers'];
+const INPUT_NUMBERS = [
+  'sampleRate',
+  'channels',
+  'latencyMs',
+  'jitterMs',
+  'noiseFloorDb',
+  'clarityGate',
+  'timingWindowMs',
+] as const;
+
+export function isInputProfile(value: unknown): value is InputProfile {
+  return (
+    isRecord(value) &&
+    typeof value.deviceId === 'string' &&
+    typeof value.label === 'string' &&
+    INPUT_KINDS.includes(value.kind as string) &&
+    OUTPUTS.includes(value.output as string) &&
+    INPUT_NUMBERS.every((k) => typeof value[k] === 'number' && Number.isFinite(value[k]))
+  );
+}
+
 const globalChecks: Record<GlobalDocKey, Check> = {
   settings: (d) => isProfileId(d.activeProfileId),
   devices: (d) =>
     (d.selectedDeviceId === null || typeof d.selectedDeviceId === 'string') &&
     Array.isArray(d.inputs) &&
-    d.inputs.every(isRecord),
+    d.inputs.every(isInputProfile),
 };
 
 const profileChecks: Record<ProfileDocKey, Check> = {

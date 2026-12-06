@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type AppLocation, isAppUrl, shouldAllow } from './permissions';
+import { type AppLocation, isAppUrl, shouldAllowCheck, shouldAllowRequest } from './permissions';
 
 const win: AppLocation = {
   rendererDir:
@@ -42,24 +42,28 @@ describe('isAppUrl', () => {
   });
 });
 
-describe('shouldAllow', () => {
+describe('shouldAllowRequest (getUserMedia)', () => {
+  const media = (mediaTypes?: ('audio' | 'video' | 'unknown')[], url = winPage) =>
+    shouldAllowRequest({ permission: 'media', url, mediaTypes }, win);
+
   it('allows audio capture for the app', () => {
-    expect(shouldAllow({ permission: 'media', url: winPage, mediaTypes: ['audio'] }, win)).toBe(
-      true,
-    );
-    expect(shouldAllow({ permission: 'media', url: winPage }, win)).toBe(true);
+    expect(media(['audio'])).toBe(true);
+  });
+
+  it('denies requests that do not say they are audio only', () => {
+    expect(media()).toBe(false);
+    expect(media([])).toBe(false);
+    expect(media(['unknown'])).toBe(false);
+    expect(media(['audio', 'unknown'])).toBe(false);
   });
 
   it('denies the camera', () => {
-    expect(
-      shouldAllow({ permission: 'media', url: winPage, mediaTypes: ['audio', 'video'] }, win),
-    ).toBe(false);
+    expect(media(['video'])).toBe(false);
+    expect(media(['audio', 'video'])).toBe(false);
   });
 
   it('denies media for any other page', () => {
-    expect(
-      shouldAllow({ permission: 'media', url: 'https://example.com', mediaTypes: ['audio'] }, win),
-    ).toBe(false);
+    expect(media(['audio'], 'https://example.com')).toBe(false);
   });
 
   it('denies every other permission, even for the app', () => {
@@ -69,7 +73,33 @@ describe('shouldAllow', () => {
       'clipboard-read',
       'display-capture',
     ]) {
-      expect(shouldAllow({ permission, url: winPage }, win)).toBe(false);
+      expect(shouldAllowRequest({ permission, url: winPage, mediaTypes: ['audio'] }, win)).toBe(
+        false,
+      );
     }
+  });
+});
+
+describe('shouldAllowCheck (permissions.query, device labels)', () => {
+  it('allows the audio check for the app', () => {
+    expect(shouldAllowCheck({ permission: 'media', url: winPage, mediaType: 'audio' }, win)).toBe(
+      true,
+    );
+  });
+
+  it('denies video, unknown and missing media types', () => {
+    for (const mediaType of ['video', 'unknown', undefined] as const) {
+      expect(shouldAllowCheck({ permission: 'media', url: winPage, mediaType }, win)).toBe(false);
+    }
+  });
+
+  it('denies other pages and other permissions', () => {
+    expect(
+      shouldAllowCheck(
+        { permission: 'media', url: 'https://example.com', mediaType: 'audio' },
+        win,
+      ),
+    ).toBe(false);
+    expect(shouldAllowCheck({ permission: 'speaker-selection', url: winPage }, win)).toBe(false);
   });
 });

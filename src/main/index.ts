@@ -1,9 +1,10 @@
 // Electron main process: window, permissions, store and IPC.
 
 import { join } from 'node:path';
-import { BrowserWindow, app, session, shell } from 'electron';
+import { BrowserWindow, app, dialog, session, shell } from 'electron';
 import { registerIpc } from './ipc';
 import { type AppLocation, installPermissionHandlers, isAppUrl } from './permissions';
+import { NewerSchemaError } from './store/schema';
 import { Store } from './store/store';
 
 // Tests (and anyone who wants a scratch profile) can point the app at another data folder.
@@ -16,6 +17,33 @@ const location: AppLocation = {
   devServerUrl: !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined,
   rendererDir: join(__dirname, '../renderer'),
 };
+
+/** A plain-language explanation for the start-up error box. */
+function startupMessage(error: unknown): string {
+  const folder = app.getPath('userData');
+  if (error instanceof NewerSchemaError) {
+    return (
+      'Your practice data was saved by a newer version of Fretwork. ' +
+      `Install that version (or a newer one) to open it.\n\nData folder: ${folder}`
+    );
+  }
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code: unknown }).code)
+      : '';
+  if (code === 'EACCES' || code === 'EPERM') {
+    return (
+      'Fretwork is not allowed to read or write its data folder. Check that the folder ' +
+      `exists and is not read-only, then start Fretwork again.\n\nData folder: ${folder}`
+    );
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  return (
+    'Something went wrong while opening your practice data. Start Fretwork again; if it ' +
+    'keeps happening, keep a copy of the data folder and ask for help.\n\n' +
+    `Data folder: ${folder}\nDetails: ${detail}`
+  );
+}
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -67,18 +95,26 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
 
-  void app.whenReady().then(async () => {
-    const store = new Store(app.getPath('userData'));
-    await store.ensureProfiles();
+  app
+    .whenReady()
+    .then(async () => {
+      const store = new Store(app.getPath('userData'));
+      await store.ensureProfiles();
 
-    installPermissionHandlers(session.defaultSession, location);
-    registerIpc(store, location);
-    createWindow();
+      installPermissionHandlers(session.defaultSession, location);
+      registerIpc(store, location);
+      createWindow();
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      app.on('activate', () => {
+        if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      });
+    })
+    .catch((error: unknown) => {
+      // Without this, a failed start leaves no window and the single-instance lock held.
+      console.error('[main] start-up failed', error);
+      dialog.showErrorBox('Fretwork could not start', startupMessage(error));
+      app.quit();
     });
-  });
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

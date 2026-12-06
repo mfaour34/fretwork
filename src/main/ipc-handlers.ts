@@ -1,0 +1,79 @@
+// The IPC handler table. Kept free of Electron imports so it can be unit-tested in Node;
+// ipc.ts registers it with ipcMain. Every argument from the renderer is checked before it
+// reaches the store, and only the app's own pages may call in.
+
+import { IPC } from '../shared/ipc';
+import { isGlobalDocKey, isProfileDocKey, isProfileId } from '../shared/store-types';
+import { type AppLocation, isAppUrl } from './permissions';
+import type { Store } from './store/store';
+
+/** The part of IpcMainInvokeEvent the handlers use. */
+export interface InvokeEvent {
+  senderFrame?: { url: string } | null;
+}
+
+export type Handler = (event: InvokeEvent, ...args: unknown[]) => Promise<unknown>;
+
+export class IpcError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'IpcError';
+  }
+}
+
+function checked<T>(value: unknown, guard: (v: unknown) => v is T, what: string): T {
+  if (!guard(value)) throw new IpcError(`Bad ${what}: ${JSON.stringify(value)}`);
+  return value;
+}
+
+function isDeviceChoice(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+export function createIpcHandlers(
+  store: Store,
+  location: AppLocation,
+  appVersion: () => string,
+): Record<string, Handler> {
+  const table: Record<string, (...args: unknown[]) => unknown> = {
+    [IPC.appVersion]: () => appVersion(),
+
+    [IPC.storeReadGlobal]: (key) => store.readGlobal(checked(key, isGlobalDocKey, 'document key')),
+    // The store checks the document's shape before writing.
+    [IPC.storeWriteGlobal]: (key, doc) =>
+      store.writeGlobal(checked(key, isGlobalDocKey, 'document key'), doc as never),
+    [IPC.storeReadProfile]: (profileId, key) =>
+      store.readProfile(
+        checked(profileId, isProfileId, 'player'),
+        checked(key, isProfileDocKey, 'document key'),
+      ),
+    [IPC.storeWriteProfile]: (profileId, key, doc) =>
+      store.writeProfile(
+        checked(profileId, isProfileId, 'player'),
+        checked(key, isProfileDocKey, 'document key'),
+        doc as never,
+      ),
+
+    [IPC.profilesList]: () => store.listProfiles(),
+    [IPC.profilesGetActive]: () => store.getActiveProfile(),
+    [IPC.profilesSetActive]: (profileId) =>
+      store.setActiveProfile(checked(profileId, isProfileId, 'player')),
+
+    // The store checks the input's shape.
+    [IPC.devicesSaveInput]: (input) => store.saveInput(input as never),
+    [IPC.devicesSelect]: (deviceId) =>
+      store.selectInput(checked(deviceId, isDeviceChoice, 'device id')),
+  };
+
+  const handlers: Record<string, Handler> = {};
+  for (const [channel, fn] of Object.entries(table)) {
+    handlers[channel] = async (event, ...args) => {
+      const url = event.senderFrame?.url;
+      if (!isAppUrl(url, location)) {
+        throw new IpcError(`IPC from an untrusted page: ${url ?? 'unknown'}`);
+      }
+      return fn(...args);
+    };
+  }
+  return handlers;
+}

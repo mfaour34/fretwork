@@ -20,6 +20,10 @@ const api: FretworkApi = {
     getActive: () => ipcRenderer.invoke(IPC.profilesGetActive),
     setActive: (id) => ipcRenderer.invoke(IPC.profilesSetActive, id),
   },
+  devices: {
+    saveInput: (input) => ipcRenderer.invoke(IPC.devicesSaveInput, input),
+    select: (deviceId) => ipcRenderer.invoke(IPC.devicesSelect, deviceId),
+  },
 };
 
 contextBridge.exposeInMainWorld('fretwork', api);

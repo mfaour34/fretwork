@@ -54,30 +54,60 @@ export function isAppUrl(url: string | undefined, app: AppLocation): boolean {
   return false;
 }
 
+type MediaType = 'audio' | 'video' | 'unknown';
+
 export interface MediaRequest {
   permission: string;
   url: string | undefined;
-  /** For requests: the media types asked for. For checks: one media type. */
-  mediaTypes?: readonly ('audio' | 'video' | 'unknown')[] | undefined;
+  /** The media types asked for. */
+  mediaTypes?: readonly MediaType[] | undefined;
 }
 
-/** The one rule: audio capture, from the app's own pages. */
-export function shouldAllow(request: MediaRequest, app: AppLocation): boolean {
+export interface MediaCheck {
+  permission: string;
+  url: string | undefined;
+  /** The one media type being checked. */
+  mediaType?: MediaType | undefined;
+}
+
+/**
+ * Permission requests (getUserMedia): audio capture only, from the app's own pages.
+ * A request must name its media types, and every one must be audio.
+ */
+export function shouldAllowRequest(request: MediaRequest, app: AppLocation): boolean {
   if (request.permission !== 'media') return false;
-  if (request.mediaTypes?.includes('video')) return false;
+  const types = request.mediaTypes;
+  if (!types?.length || !types.every((t) => t === 'audio')) return false;
   return isAppUrl(request.url, app);
+}
+
+/**
+ * Permission checks (permissions.query, enumerateDevices labels): the same rule, one type at
+ * a time. enumerateDevices checks audio for microphone and speaker labels and video for
+ * camera labels, so allowing only 'audio' keeps device names visible in M2's input list.
+ */
+export function shouldAllowCheck(check: MediaCheck, app: AppLocation): boolean {
+  if (check.permission !== 'media' || check.mediaType !== 'audio') return false;
+  return isAppUrl(check.url, app);
 }
 
 export function installPermissionHandlers(session: Session, app: AppLocation): void {
   session.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
     const url = details.requestingUrl || webContents.getURL();
-    callback(shouldAllow({ permission, url, mediaTypes }, app));
+    const allowed = shouldAllowRequest({ permission, url, mediaTypes }, app);
+    if (process.env.FRETWORK_DEBUG_PERMISSIONS) {
+      console.log('[permissions] request', permission, mediaTypes, url, allowed);
+    }
+    callback(allowed);
   });
 
   session.setPermissionCheckHandler((webContents, permission, _origin, details) => {
     const url = details.requestingUrl ?? webContents?.getURL();
-    const mediaTypes = details.mediaType ? [details.mediaType] : undefined;
-    return shouldAllow({ permission, url, mediaTypes }, app);
+    const allowed = shouldAllowCheck({ permission, url, mediaType: details.mediaType }, app);
+    if (process.env.FRETWORK_DEBUG_PERMISSIONS) {
+      console.log('[permissions] check', permission, details.mediaType, url, allowed);
+    }
+    return allowed;
   });
 }
