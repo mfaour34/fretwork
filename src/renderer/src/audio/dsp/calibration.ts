@@ -1,7 +1,12 @@
 // Latency calibration (Setup step 3): the player plucks the thickest string on 8 clicks
 // scheduled on the capture clock. Each click gets at most one onset; the average delay
-// is the input's latency and the spread is its jitter. Matching follows matchToClicks()
-// in spikes/03-clock/public/analysis.js.
+// is the input's latency and the spread is its jitter.
+//
+// Matching: each click takes the first onset from 60 ms before it to 600 ms after it.
+// Spike 3 matched each onset to the nearest click, which only works while the latency is
+// under half a beat: a true 380 ms (a mic with Bluetooth headphones) came out as -287 ms.
+// Sound can only arrive after the click (a player may be a little early), so the window
+// looks forward.
 
 import { mean, median, robustSd, sd } from './stats';
 
@@ -14,55 +19,41 @@ export interface ClickMatch {
   off: number;
 }
 
+/** How early a pluck may be (s). */
+export const MATCH_EARLY_S = 0.06;
+/** How late a pluck may arrive (s): long enough for Bluetooth headphones. */
+export const MATCH_LATE_S = 0.6;
+
 /**
- * Matches onsets to clicks (both in capture-clock seconds). Each click gets at most one
- * onset: the one closest to the typical offset, within ±0.3 beat of it. Clicks before
- * `from` (the count-in) are ignored.
+ * Matches onsets to clicks (both in capture-clock seconds): each click from `from` on (the
+ * count-in is skipped) takes the first onset between MATCH_EARLY_S before it and
+ * MATCH_LATE_S after it, and no onset is used twice.
  */
-export function matchToClicks(
+export function matchClicks(
   onsetTimes: readonly number[],
   clicks: readonly number[],
-  { beatS, from = 0 }: { beatS: number; from?: number },
-): { matches: ClickMatch[]; typicalS: number } {
-  if (!clicks.length) return { matches: [], typicalS: NaN };
-  const nearest = onsetTimes.map((t) => {
-    let k = 0;
-    let best = Infinity;
-    for (let c = 0; c < clicks.length; c++) {
-      const d = Math.abs(t - clicks[c]!);
-      if (d < best) {
-        best = d;
-        k = c;
-      }
-    }
-    return { t, k, off: t - clicks[k]! };
-  });
-  const playing = nearest.filter((m) => m.k >= from);
-  if (!playing.length) return { matches: [], typicalS: NaN };
-  // The typical offset can be up to half a beat either way: take the densest 0.2-beat window.
-  const offs = playing.map((m) => m.off).sort((a, b) => a - b);
-  let bestCount = 0;
-  let typical = offs[0]!;
-  for (let i = 0, j = 0; i < offs.length; i++) {
-    while (offs[j]! < offs[i]! - 0.1 * beatS) j++;
-    if (i - j + 1 > bestCount) {
-      bestCount = i - j + 1;
-      typical = median(offs.slice(j, i + 1));
-    }
+  { from = 0 }: { from?: number } = {},
+): ClickMatch[] {
+  const sorted = [...onsetTimes].sort((a, b) => a - b);
+  const used = new Set<number>();
+  const out: ClickMatch[] = [];
+  for (let k = from; k < clicks.length; k++) {
+    const c = clicks[k]!;
+    const i = sorted.findIndex(
+      (t, j) => !used.has(j) && t >= c - MATCH_EARLY_S && t <= c + MATCH_LATE_S,
+    );
+    if (i < 0) continue;
+    used.add(i);
+    out.push({ k, t: sorted[i]!, off: sorted[i]! - c });
   }
-  const byK = new Map<number, ClickMatch>();
-  for (const m of playing) {
-    if (Math.abs(m.off - typical) > 0.3 * beatS) continue;
-    const prev = byK.get(m.k);
-    if (!prev || Math.abs(m.off - typical) < Math.abs(prev.off - typical)) byK.set(m.k, m);
-  }
-  return { matches: [...byK.values()].sort((a, b) => a.k - b.k), typicalS: typical };
+  return out;
 }
 
 /** Clicks the player must hit. */
 export const CALIBRATION_CLICKS = 8;
 /** Quieter clicks before them, so the first one isn't a surprise. */
 export const COUNT_IN_CLICKS = 4;
+/** 90 bpm: 667 ms between clicks, more than the matching window. */
 export const CALIBRATION_BPM = 90;
 /** Fewer matched clicks than this and the run is repeated. */
 export const MIN_MATCHED = 6;
@@ -72,14 +63,19 @@ export const MIN_MATCHED = 6;
  * so these leave room for a beginner's hand.
  */
 export const MAX_JITTER_MS = { 'usb-amp': 25, mic: 35 } as const;
+/** Latencies outside this range are not believable (ms). */
+export const LATENCY_RANGE_MS = { min: -60, max: 500 } as const;
 
 export type CalibrationOutcome =
   | { ok: true; latencyMs: number; jitterMs: number; matched: number; matchedClicks: number[] }
   | {
       ok: false;
-      reason: 'too-few' | 'uneven';
+      /** too-few: under MIN_MATCHED plucks on the click; uneven: too much spread;
+       * too-late / too-early: the delay is outside LATENCY_RANGE_MS. */
+      reason: 'too-few' | 'uneven' | 'too-late' | 'too-early';
       matched: number;
       jitterMs: number | null;
+      latencyMs: number | null;
       matchedClicks: number[];
     };
 
@@ -100,33 +96,50 @@ export function calibrate(
   onsetTimes: readonly number[],
   clicks: readonly number[],
   {
-    bpm = CALIBRATION_BPM,
     countIn = COUNT_IN_CLICKS,
     minMatched = MIN_MATCHED,
     maxJitterMs,
-  }: { bpm?: number; countIn?: number; minMatched?: number; maxJitterMs: number },
+  }: { countIn?: number; minMatched?: number; maxJitterMs: number },
 ): CalibrationOutcome {
-  const beatS = 60 / bpm;
-  const { matches } = matchToClicks(onsetTimes, clicks, { beatS, from: countIn });
+  const matches = matchClicks(onsetTimes, clicks, { from: countIn });
   const offsMs = matches.map((m) => m.off * 1000);
   const spread = robustSd(offsMs);
+  const mid = median(offsMs);
   const kept = matches.filter(
-    (_, i) => offsMs.length < 3 || Math.abs(offsMs[i]! - median(offsMs)) <= 3 * spread + 1,
+    (_, i) => offsMs.length < 3 || Math.abs(offsMs[i]! - mid) <= 3 * spread + 1,
   );
   const keptMs = kept.map((m) => m.off * 1000);
   const matchedClicks = matches.map((m) => m.k - countIn);
-  if (kept.length < minMatched) {
-    return {
-      ok: false,
-      reason: 'too-few',
-      matched: kept.length,
-      jitterMs: kept.length >= 2 ? sd(keptMs) : null,
-      matchedClicks,
-    };
+  const latencyMs = keptMs.length ? mean(keptMs) : null;
+  const jitterMs = kept.length >= 2 ? sd(keptMs) : null;
+  const fail = (reason: 'too-few' | 'uneven' | 'too-late' | 'too-early'): CalibrationOutcome => ({
+    ok: false,
+    reason,
+    matched: kept.length,
+    jitterMs,
+    latencyMs,
+    matchedClicks,
+  });
+  if (kept.length < minMatched || latencyMs === null || jitterMs === null) return fail('too-few');
+  if (latencyMs > LATENCY_RANGE_MS.max) return fail('too-late');
+  if (latencyMs < LATENCY_RANGE_MS.min) return fail('too-early');
+  if (jitterMs > maxJitterMs) return fail('uneven');
+  return { ok: true, latencyMs, jitterMs, matched: kept.length, matchedClicks };
+}
+
+/** One kind sentence for a run that didn't work ('' for a good run). */
+export function retryMessage(outcome: CalibrationOutcome): string {
+  if (outcome.ok) return '';
+  switch (outcome.reason) {
+    case 'too-few':
+      return outcome.matched === 0
+        ? "We didn't hear the plucks. Check the level on the last step, then try again."
+        : `We heard ${outcome.matched} of ${CALIBRATION_CLICKS} plucks on the click. That's fine, it takes a go or two. Try again, one pluck right on each click.`;
+    case 'too-late':
+      return `The sound took a long time to come back (about ${Math.round(outcome.latencyMs ?? 0)} ms). Bluetooth headphones often do this: try wired headphones or the computer's speakers, then try again.`;
+    case 'too-early':
+      return 'The plucks came before the clicks. Wait for each click, then pluck, and try again.';
+    case 'uneven':
+      return 'Your plucks were a little uneven. Try again and keep them steady, it doesn’t need to be perfect.';
   }
-  const jitterMs = sd(keptMs);
-  if (jitterMs > maxJitterMs) {
-    return { ok: false, reason: 'uneven', matched: kept.length, jitterMs, matchedClicks };
-  }
-  return { ok: true, latencyMs: mean(keptMs), jitterMs, matched: kept.length, matchedClicks };
 }

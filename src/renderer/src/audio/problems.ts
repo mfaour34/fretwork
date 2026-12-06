@@ -32,10 +32,31 @@ export interface Problem {
 /** Strums looked at for the level check: the level changes with each preset, so recent only. */
 const RECENT_STRUMS = 4;
 
-/** The loudest of the most recent strums, or null before two strums. */
+/**
+ * Onsets this far below the loudest one around them are a brush or a knock on the guitar,
+ * not a strum (M2 validation: the reverb take has two such touches, 32 dB below its notes,
+ * before the first note).
+ */
+export const FAINT_BELOW_DB = 30;
+
+/** Leaves out the faint ones: more than FAINT_BELOW_DB below the loudest in the list. */
+export function dropFaint<T>(items: readonly T[], peakDb: (item: T) => number): T[] {
+  if (!items.length) return [];
+  const loudest = Math.max(...items.map(peakDb));
+  return items.filter((i) => peakDb(i) >= loudest - FAINT_BELOW_DB);
+}
+
+/** Strums needed before the level is judged. */
+const MIN_STRUMS = 3;
+
+/**
+ * The loudest of the most recent strums (faint touches left out), or null before three
+ * strums. Only recent ones count, so the check follows a preset change either way.
+ */
 export function recentLoudestDb(peaks: readonly number[]): number | null {
-  if (peaks.length < 2) return null;
-  return Math.max(...peaks.slice(-RECENT_STRUMS));
+  const strums = dropFaint(peaks, (p) => p);
+  if (strums.length < MIN_STRUMS) return null;
+  return Math.max(...strums.slice(-RECENT_STRUMS));
 }
 
 export function findProblems(s: SetupSignal): Problem[] {

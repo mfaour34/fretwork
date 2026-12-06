@@ -41,6 +41,33 @@ export const SILENT_LEVEL: LiveLevel = {
   clipping: false,
 };
 
+/** The level bar holds a peak this long... */
+export const HOLD_MS = 500;
+/** ...then lets it fall this fast (dB per second). */
+export const FALL_DB_PER_S = 15;
+
+export interface HeldPeak {
+  /** The peak being held, dBFS. */
+  db: number;
+  /** When it was reached (ms, performance.now()). */
+  at: number;
+}
+
+/**
+ * Peak hold for the level bar. The shown level is the held peak for HOLD_MS, then falls at
+ * FALL_DB_PER_S from the held peak and its time; a louder peak replaces it.
+ */
+export function holdPeak(
+  held: HeldPeak,
+  peakDb: number,
+  now: number,
+): { held: HeldPeak; shownDb: number } {
+  const age = now - held.at;
+  const shown = age <= HOLD_MS ? held.db : held.db - (FALL_DB_PER_S * (age - HOLD_MS)) / 1000;
+  if (!(peakDb < shown)) return { held: { db: peakDb, at: now }, shownDb: peakDb };
+  return { held, shownDb: shown };
+}
+
 /** The input profile in use for a device: the one saved last (devices.json keeps one per output). */
 export function savedProfileFor(doc: DevicesDoc, deviceId: string): InputProfile | null {
   const matches = doc.inputs.filter((i) => i.deviceId === deviceId);
@@ -59,7 +86,7 @@ async function audioInputs(): Promise<DeviceRecord[]> {
   return all.filter((d) => d.kind === 'audioinput');
 }
 
-class InputManager {
+export class InputManager {
   private status: InputStatus = INITIAL_STATUS;
   private level: LiveLevel = SILENT_LEVEL;
   private readonly statusListeners = new Set<() => void>();
@@ -72,7 +99,7 @@ class InputManager {
   private generation = 0;
   // Level tracking
   private strumPeaks: number[] = [];
-  private heldAt = 0;
+  private held: HeldPeak = { db: -Infinity, at: 0 };
   private hearingUntil = 0;
   private clipUntil = 0;
   private openedAt = 0;
@@ -191,6 +218,13 @@ class InputManager {
       pipeline = await openInput(deviceId, { clarityGate });
     } catch (error) {
       if (gen !== this.generation) return false;
+      // Unplugged while it was opening: say so, and reopen when it comes back.
+      const devices = await audioInputs().catch(() => [] as DeviceRecord[]);
+      if (gen !== this.generation) return false;
+      if (!devices.some((d) => d.deviceId === deviceId)) {
+        this.setStatus({ phase: 'unplugged' });
+        return false;
+      }
       const name = errorName(error);
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         this.setStatus({ phase: 'blocked' });
@@ -213,6 +247,7 @@ class InputManager {
     }
     this.pipeline = pipeline;
     this.strumPeaks = [];
+    this.held = { db: -Infinity, at: 0 };
     this.openedAt = performance.now();
     this.setLevel(SILENT_LEVEL);
     this.unlisten = pipeline.listen((events) => this.onEvents(events, pipeline));
@@ -319,11 +354,22 @@ class InputManager {
     this.updateMicAvailable(devices);
     const open = this.pipeline;
     if (open) {
-      if (!devices.some((d) => d.deviceId === open.deviceId)) this.handleGone();
+      if (!devices.some((d) => d.deviceId === open.deviceId)) {
+        this.handleGone();
+        return;
+      }
+      // Windows may switch on processing when devices change (a headset plugged in, a
+      // driver update): read the settings again and warn.
+      const processingOn = open.recheckProcessing();
+      if (processingOn.length) {
+        console.warn('[audio] speech processing is on after a device change:', processingOn);
+      }
+      this.setStatus({ processingOn });
       return;
     }
     const { phase, trying, deviceId, kind } = this.status;
-    if (phase !== 'unplugged' && phase !== 'missing') return;
+    // 'error' too: a device lost while it was opening ends there (M2 validation).
+    if (phase !== 'unplugged' && phase !== 'missing' && phase !== 'error') return;
     if (trying && deviceId && kind) {
       // Setup's input came back: reopen it.
       const back = devices.find((d) => d.deviceId === deviceId);
@@ -344,13 +390,9 @@ class InputManager {
       if (e.type === 'level') {
         if (e.clipped > 0) this.clipUntil = now + 3000;
         if (e.rmsDb > e.floorDb + 12) this.hearingUntil = now + 500;
-        let heldDb = level.heldDb;
-        if (e.peakDb >= heldDb) {
-          heldDb = e.peakDb;
-          this.heldAt = now;
-        } else if (now - this.heldAt > 500) {
-          heldDb = Math.max(e.peakDb, heldDb - 15 * ((now - this.heldAt - 500) / 1000));
-        }
+        const hold = holdPeak(this.held, e.peakDb, now);
+        this.held = hold.held;
+        const heldDb = hold.shownDb;
         const settled = now - this.openedAt > 1000;
         const quietest =
           settled && Number.isFinite(e.floorDb)

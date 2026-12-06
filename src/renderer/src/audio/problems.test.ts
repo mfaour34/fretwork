@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { processingStillOn, guitarConstraints } from './constraints';
-import { type SetupSignal, findProblems, meterPercent } from './problems';
+import { type SetupSignal, dropFaint, findProblems, meterPercent } from './problems';
 import { INITIAL_STATUS, type InputStatus, alertText, pillView } from './status';
 
 const ok: SetupSignal = {
@@ -21,12 +21,21 @@ describe('Setup step 2 problems', () => {
   });
 
   it('asks for more USB GAIN below -40 dB peak', () => {
-    const p = findProblems({ ...ok, recentStrumPeaksDb: [-45, -43] });
+    const p = findProblems({ ...ok, recentStrumPeaksDb: [-45, -43, -44] });
     expect(p.map((x) => x.id)).toEqual(['quiet']);
     expect(p[0]!.text).toContain('USB GAIN');
     expect(p[0]!.text).toContain('green zone');
     // -38 dB (spike 1's clean preset) is quiet but fine.
-    expect(ids({ ...ok, recentStrumPeaksDb: [-39, -38] })).toEqual([]);
+    expect(ids({ ...ok, recentStrumPeaksDb: [-39, -38, -40] })).toEqual([]);
+  });
+
+  it('waits for three strums and ignores faint touches (M2 validation)', () => {
+    expect(ids({ ...ok, recentStrumPeaksDb: [-45, -44] })).toEqual([]);
+    // The reverb take: two touches at -59 and -71 dB before the first note at -27 dB.
+    expect(ids({ ...ok, recentStrumPeaksDb: [-59, -71] })).toEqual([]);
+    expect(ids({ ...ok, recentStrumPeaksDb: [-59, -71, -27] })).toEqual([]);
+    expect(ids({ ...ok, recentStrumPeaksDb: [-59, -71, -27, -24, -26] })).toEqual([]);
+    expect(dropFaint([-59, -71, -27, -24], (p) => p)).toEqual([-27, -24]);
   });
 
   it('checks the level again when it jumps (only recent strums count)', () => {
@@ -38,7 +47,7 @@ describe('Setup step 2 problems', () => {
     const p = findProblems({
       ...ok,
       kind: 'mic',
-      recentStrumPeaksDb: [-50, -48],
+      recentStrumPeaksDb: [-50, -48, -49],
       quietestFloorDb: -60,
     });
     expect(p.map((x) => x.id)).toEqual(['quiet']);

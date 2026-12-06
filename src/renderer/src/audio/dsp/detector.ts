@@ -2,7 +2,7 @@
 // capture worklet sends; the tests run the same code on the spike recordings.
 // Pure: no DOM, no Web Audio.
 
-import { measureHop, RunningFloor } from './level';
+import { FLOOR_HOLD_S, measureHop, RunningFloor } from './level';
 import { type Onset, OnsetDetector } from './onsets';
 import { FRAME_SIZE, type PitchReading, PitchTracker } from './pitch';
 import { type StopTail, StopTailDetector } from './stop-tail';
@@ -62,6 +62,8 @@ export class Detector {
   private readonly frame = new Float32Array(FRAME_SIZE);
   private ringFill = 0;
   private nextFrame: number | null = null;
+  /** The noise floor learns only from hops after this frame (nobody playing). */
+  private holdFloorUntil = -Infinity;
   // Level event accumulators
   private hopsInEvent = 0;
   private eventPeak = -Infinity;
@@ -86,6 +88,7 @@ export class Detector {
     this.hopFill = 0;
     this.ringFill = 0;
     this.nextFrame = null;
+    this.holdFloorUntil = -Infinity;
   }
 
   /** The running noise floor (hop RMS, dBFS); NaN before the first hop. */
@@ -118,7 +121,10 @@ export class Detector {
 
   private feed(x: Float32Array, startFrame: number, events: DetectorEvent[]): void {
     if (this.nextFrame === null) this.nextFrame = startFrame;
-    for (const onset of this.onsets.push(x, startFrame)) events.push({ type: 'onset', ...onset });
+    for (const onset of this.onsets.push(x, startFrame)) {
+      events.push({ type: 'onset', ...onset });
+      this.holdFloorUntil = onset.frame + FLOOR_HOLD_S * this.sampleRate;
+    }
     let i = 0;
     while (i < x.length) {
       const n = Math.min(HOP - this.hopFill, x.length - i);
@@ -135,7 +141,7 @@ export class Detector {
 
   private onHop(hopFrame: number, events: DetectorEvent[]): void {
     const level = measureHop(this.hop);
-    this.floor.push(level.rmsDb);
+    if (hopFrame > this.holdFloorUntil || Number.isNaN(this.floor.db)) this.floor.push(level.rmsDb);
     const floorDb = this.floor.db;
 
     // Keep the last 2048 samples for pitch.

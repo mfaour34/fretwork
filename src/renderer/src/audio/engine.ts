@@ -39,6 +39,8 @@ export interface InputPipeline {
   channels: number;
   /** Speech processing that getSettings() says is still on (should be none). */
   processingOn: string[];
+  /** Reads getSettings() again; returns the speech processing that is on now. */
+  recheckProcessing(): string[];
   /** Called with each batch of detector events. Returns an unsubscribe function. */
   listen(fn: EventListener): () => void;
   /** Called once if the device goes away (unplugged, disabled). */
@@ -112,6 +114,10 @@ export async function openInput(
     sampleRate: ctx.sampleRate,
     channels: typeof settings.channelCount === 'number' ? settings.channelCount : 1,
     processingOn,
+    recheckProcessing() {
+      if (closed) return [];
+      return processingStillOn(track.getSettings() as Record<string, unknown>);
+    },
     listen(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

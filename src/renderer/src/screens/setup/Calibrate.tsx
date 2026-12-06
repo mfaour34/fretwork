@@ -4,7 +4,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { InputProfile } from '../../../../shared/model';
 import {
-  CALIBRATION_BPM,
   CALIBRATION_CLICKS,
   COUNT_IN_CLICKS,
   type CalibrationOutcome,
@@ -12,7 +11,9 @@ import {
   MIN_MATCHED,
   calibrate,
   clickTimes,
-  matchToClicks,
+  MATCH_LATE_S,
+  matchClicks,
+  retryMessage,
 } from '../../audio/dsp/calibration';
 import type { InputCandidate, InputKind } from '../../audio/dsp/devices';
 import { DEFAULT_CLARITY_GATE } from '../../audio/dsp/pitch';
@@ -34,17 +35,6 @@ export interface CalibrateProps {
   onSaved: () => void;
 }
 
-/** One kind sentence for a run that didn't work. */
-function retryMessage(outcome: CalibrationOutcome): string {
-  if (outcome.ok) return '';
-  if (outcome.reason === 'too-few') {
-    return outcome.matched === 0
-      ? "We didn't hear the plucks. Check the level on the last step, then try again."
-      : `We heard ${outcome.matched} of ${CALIBRATION_CLICKS} plucks on the click. That's fine, it takes a go or two. Try again, one pluck right on each click.`;
-  }
-  return 'Your plucks were a little uneven. Try again and keep them steady, it doesn’t need to be perfect.';
-}
-
 export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: CalibrateProps) {
   const status = useInputStatus();
   const [run, setRun] = useState<Run>({ state: 'idle' });
@@ -59,7 +49,6 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
     setSaveError(null);
     const ctx = await captureContext();
     const sampleRate = inputManager.openInfo?.sampleRate ?? ctx.sampleRate;
-    const beatS = 60 / CALIBRATION_BPM;
     const clicks = clickTimes(ctx.currentTime + 0.6);
     const onsets: number[] = [];
     clicks.forEach(
@@ -76,7 +65,7 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
         }
       }
       if (changed) {
-        const { matches } = matchToClicks(onsets, clicks, { beatS, from: COUNT_IN_CLICKS });
+        const matches = matchClicks(onsets, clicks, { from: COUNT_IN_CLICKS });
         const matched = matches.map((m) => m.k - COUNT_IN_CLICKS);
         setRun((r) => (r.state === 'running' ? { ...r, matched } : r));
       }
@@ -85,7 +74,8 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
       const now = ctx.currentTime;
       const current = clicks.filter((t) => t <= now).length - 1 - COUNT_IN_CLICKS;
       setRun((r) => (r.state === 'running' ? { ...r, current, listening: current < 0 } : r));
-      if (now > clicks[clicks.length - 1]! + 0.6) {
+      // The last pluck may arrive MATCH_LATE_S after its click; onsets are reported ~160 ms later.
+      if (now > clicks[clicks.length - 1]! + MATCH_LATE_S + 0.3) {
         stop();
         const outcome = calibrate(onsets, clicks, { maxJitterMs: MAX_JITTER_MS[kind] });
         setRun({ state: 'done', outcome });

@@ -59,3 +59,70 @@ export function tone(
   });
   return out;
 }
+
+export interface NoteOptions {
+  /** Decay time constant, seconds. */
+  tau?: number;
+  /** Vibrato depth (±cents) and rate. */
+  vibCents?: number;
+  vibHz?: number;
+  /** Tremolo depth (±dB), at the vibrato rate. */
+  tremDb?: number;
+  /** A palm stop this long after the start: the level drops by stopDropDb, then fades. */
+  stopS?: number;
+  stopDropDb?: number;
+  residualTau?: number;
+  harmonicsDb?: readonly number[];
+}
+
+/**
+ * A plucked string with optional vibrato, tremolo and a palm stop, added into `out`
+ * (from the M2 validation probes).
+ */
+export function addNote(
+  out: Float32Array,
+  sampleRate: number,
+  atS: number,
+  hz: number,
+  amplitude: number,
+  {
+    tau = 1.5,
+    vibCents = 0,
+    vibHz = 5.5,
+    tremDb = 0,
+    stopS = Infinity,
+    stopDropDb = 13,
+    residualTau = 3,
+    harmonicsDb = LOW_E_HARMONICS_DB,
+  }: NoteOptions = {},
+): void {
+  const gains = harmonicsDb.map((d) => 10 ** (d / 20));
+  const norm = gains.reduce((a, b) => a + b, 0);
+  const phase = new Float64Array(gains.length);
+  const drop = 10 ** (-stopDropDb / 20);
+  for (let i = Math.round(atS * sampleRate); i < out.length; i++) {
+    const t = i / sampleRate - atS;
+    let env = Math.exp(-t / tau);
+    if (t > stopS) env = Math.exp(-stopS / tau) * drop * Math.exp(-(t - stopS) / residualTau);
+    else if (t > stopS - 0.02) env *= 1 - (1 - drop) * ((t - (stopS - 0.02)) / 0.02);
+    if (env < 1e-5) break;
+    const f = hz * 2 ** ((vibCents / 1200) * Math.sin(2 * Math.PI * vibHz * t));
+    const trem = 10 ** ((tremDb * Math.sin(2 * Math.PI * vibHz * t)) / 20);
+    let v = 0;
+    for (let h = 0; h < gains.length; h++) {
+      phase[h] = phase[h]! + (2 * Math.PI * f * (h + 1)) / sampleRate;
+      v += gains[h]! * Math.sin(phase[h]!);
+    }
+    out[i] = out[i]! + (amplitude * env * trem * v) / norm;
+  }
+}
+
+/** Rounds to 16-bit steps, as the amp's USB input delivers. */
+export function quantise16(out: Float32Array): void {
+  for (let i = 0; i < out.length; i++) out[i] = Math.round(out[i]! * 32767) / 32767;
+}
+
+/** Noise at a given RMS level (dBFS), deterministic. */
+export function addNoiseDb(out: Float32Array, rmsDb: number, seed = 12345): void {
+  addNoise(out, 10 ** (rmsDb / 20) * Math.sqrt(3), seed);
+}

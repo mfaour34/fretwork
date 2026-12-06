@@ -5,11 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { addNoise, addPluck } from '../../../../test-utils/synth';
 import { analyseRecording } from './analyse';
 import {
-  CALIBRATION_BPM,
   COUNT_IN_CLICKS,
+  LATENCY_RANGE_MS,
   calibrate,
   clickTimes,
-  matchToClicks,
+  matchClicks,
+  retryMessage,
 } from './calibration';
 import { mean, sd } from './stats';
 
@@ -88,25 +89,71 @@ describe('calibration', () => {
   });
 
   it('ignores sounds during the count-in', () => {
-    const clicks = clickTimes(0, { bpm: CALIBRATION_BPM });
-    const onsets = [...clicks.slice(0, COUNT_IN_CLICKS), ...clicks.slice(COUNT_IN_CLICKS)].map(
-      (t) => t + 0.05,
-    );
-    const { matches } = matchToClicks(onsets, clicks, {
-      beatS: 60 / CALIBRATION_BPM,
-      from: COUNT_IN_CLICKS,
-    });
+    const clicks = clickTimes(0);
+    const onsets = clicks.map((t) => t + 0.05);
+    const matches = matchClicks(onsets, clicks, { from: COUNT_IN_CLICKS });
     expect(matches.map((m) => m.k)).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
-  it('matches each click at most once', () => {
+  it('matches each click once, to the first pluck after it', () => {
     const clicks = clickTimes(0);
     const onsets = clicks.slice(COUNT_IN_CLICKS).flatMap((t) => [t + 0.04, t + 0.2]);
-    const { matches } = matchToClicks(onsets, clicks, {
-      beatS: 60 / CALIBRATION_BPM,
-      from: COUNT_IN_CLICKS,
-    });
+    const matches = matchClicks(onsets, clicks, { from: COUNT_IN_CLICKS });
     expect(matches).toHaveLength(8);
     for (const m of matches) expect(m.off).toBeCloseTo(0.04, 6);
+  });
+
+  // M2 validation: matching to the nearest click turned a true 380 ms into -287 ms.
+  it.each([380, 450])('recovers a long latency of %i ms (Bluetooth headphones)', (latency) => {
+    const offsets = [6, -4, 9, -7, 2, -10, 5, -1];
+    const { clicks, onsets } = run(latency, offsets);
+    const result = calibrate(onsets, clicks, { maxJitterMs: 35 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(Math.abs(result.latencyMs - (latency + mean(offsets)))).toBeLessThan(1.5);
+    expect(Math.abs(result.jitterMs - sd(offsets))).toBeLessThan(1.5);
+  });
+
+  it('never saves a wrong-sign latency, whatever the true delay', () => {
+    const clicks = clickTimes(1);
+    const jitter = [6, -4, 9, -7, 2, -10, 5, -1];
+    // Up to 600 ms (MATCH_LATE_S); beyond that a pluck would sit nearer the next click.
+    for (let latency = -50; latency <= 600; latency += 10) {
+      const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (latency + j) / 1000);
+      const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
+      if (r.ok) expect(Math.abs(r.latencyMs - (latency + mean(jitter)))).toBeLessThan(0.01);
+      else expect(latency < -50 + 10 || latency > LATENCY_RANGE_MS.max - 10).toBe(true);
+    }
+  });
+
+  it('rejects a latency out of range, kindly, suggesting wired headphones', () => {
+    const clicks = clickTimes(1);
+    const onsets = clicks.slice(COUNT_IN_CLICKS).map((t, i) => t + 0.55 + (i % 2) * 0.004);
+    const result = calibrate(onsets, clicks, { maxJitterMs: 35 });
+    expect(result).toMatchObject({ ok: false, reason: 'too-late' });
+    expect(retryMessage(result)).toMatch(/Bluetooth/);
+    expect(retryMessage(result)).toMatch(/wired headphones/);
+  });
+
+  it('copes with an eager player (count-in plucks) and a double pluck', () => {
+    const clicks = clickTimes(1);
+    const jitter = [6, -4, 9, -7, 2, -10, 5, -1];
+    const onsets = [
+      ...clicks.slice(0, COUNT_IN_CLICKS).map((t) => t + 0.05),
+      ...clicks.slice(COUNT_IN_CLICKS).map((t, i) => t + 0.05 + jitter[i]! / 1000),
+      clicks[6]! + 0.2,
+    ];
+    const result = calibrate(onsets, clicks, { maxJitterMs: 25 });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.latencyMs).toBeCloseTo(50 + mean(jitter), 6);
+  });
+
+  it('has a kind message for every way a run can fail', () => {
+    const base = { ok: false as const, matched: 3, jitterMs: 40, latencyMs: 30, matchedClicks: [] };
+    for (const reason of ['too-few', 'uneven', 'too-late', 'too-early'] as const) {
+      const text = retryMessage({ ...base, reason });
+      expect(text.length).toBeGreaterThan(20);
+      expect(text).not.toMatch(/wrong/i);
+    }
   });
 });
