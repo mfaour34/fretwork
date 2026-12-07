@@ -42,6 +42,31 @@ export interface ChordProgressDoc extends Versioned {
   pairs?: PairProgress[];
   /** Songs played (written from M4 on): today's plan rotates past them. */
   songs?: SongPlay[];
+  /** Active practice time per day (written from M5 on; the Progress screen's minutes). */
+  practice?: PracticeDay[];
+  /** Each chord's best one-minute changes count per day (M5; the Progress chart). */
+  chordBests?: ChordBestDay[];
+}
+
+/** What kind of practice the time was spent on. */
+export type PracticeKind = 'drill' | 'oneMinute' | 'song';
+
+export const PRACTICE_KINDS: readonly PracticeKind[] = ['drill', 'oneMinute', 'song'];
+
+/** Active practice on one local calendar day. */
+export interface PracticeDay {
+  /** Local date, "2026-12-07". */
+  day: string;
+  /** Whole seconds of active practice, per kind. */
+  seconds: Partial<Record<PracticeKind, number>>;
+}
+
+/** A chord's best one-minute changes count on one day. */
+export interface ChordBestDay {
+  /** Local date, "2026-12-07". */
+  day: string;
+  chord: string;
+  best: number;
 }
 
 /** A song the player has played. */

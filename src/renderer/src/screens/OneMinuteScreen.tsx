@@ -22,6 +22,7 @@ import {
 } from '../practice/one-minute';
 import { MASTERED_PER_MINUTE, pairOf, recordOneMinute, todaysPlan } from '../practice/progress';
 import { useProgress } from '../practice/useProgress';
+import { markPracticeActive } from '../practice/usePracticeClock';
 import { inputSampleRate, useStrums } from '../practice/useStrums';
 
 const RING = 854.5; // circumference of the timer ring (r = 136)
@@ -66,10 +67,11 @@ export function OneMinuteScreen() {
   // The minute's clock.
   useEffect(() => {
     if (state.phase !== 'running') return;
-    const t = window.setInterval(
-      () => dispatch({ type: 'tick', time: performance.now() / 1000 }),
-      100,
-    );
+    const t = window.setInterval(() => {
+      dispatch({ type: 'tick', time: performance.now() / 1000 });
+      // The minute running is practice, even when counting by hand (M5 practice time).
+      markPracticeActive();
+    }, 100);
     return () => window.clearInterval(t);
   }, [state.phase]);
 
@@ -86,6 +88,14 @@ export function OneMinuteScreen() {
   const best = record?.best ?? 0;
   const guide = guideFinger(pair[0], pair[1]);
   const ringOffset = Math.round((RING * state.elapsed) / MINUTE_S);
+  const result =
+    state.phase !== 'finished'
+      ? null
+      : state.count >= MASTERED_PER_MINUTE
+        ? `${state.count} clean changes: ${pair[0]} to ${pair[1]} is mastered!`
+        : state.count > best
+          ? `${state.count} clean changes: a new best!`
+          : `${state.count} clean changes. Your best is ${Math.max(best, state.count)}.`;
   const toggleLabel =
     state.phase === 'running'
       ? 'Pause'
@@ -164,7 +174,7 @@ export function OneMinuteScreen() {
                 transform="rotate(-90 150 150)"
               />
             </svg>
-            <div className="minute__count" role="status" data-testid="minute-count">
+            <div className="minute__count" data-testid="minute-count">
               <span className="minute__number">{state.count}</span>
               <span className="minute__label">clean changes</span>
               <span className="minute__time">
@@ -194,15 +204,11 @@ export function OneMinuteScreen() {
             </button>
           </div>
           <span className="minute__fix">Count wrong? Fix it with − and +.</span>
-          {state.phase === 'finished' && (
-            <p className="minute__result" role="status">
-              {state.count >= MASTERED_PER_MINUTE
-                ? `${state.count} clean changes: ${pair[0]} to ${pair[1]} is mastered!`
-                : state.count > best
-                  ? `${state.count} clean changes: a new best!`
-                  : `${state.count} clean changes. Your best is ${Math.max(best, state.count)}.`}
-            </p>
-          )}
+          {result && <p className="minute__result">{result}</p>}
+          {/* Read out the count as it changes (not the ticking clock), then the result. */}
+          <span className="visually-hidden" role="status">
+            {result ?? `${state.count} clean change${state.count === 1 ? '' : 's'}`}
+          </span>
           {tuningLine && <p className="tuning-hint">{tuningLine}</p>}
         </div>
         {box(state.pair[1])}

@@ -8,6 +8,7 @@ import {
   convertScore,
   loadScore,
   loadTex,
+  looksLikeGuitarPro,
   pickDefaultTrack,
   sectionName,
   songErrorMessage,
@@ -63,6 +64,22 @@ describe('loading', () => {
       expect(Object.values(SONG_ERROR_MESSAGES)).toContain(songErrorMessage(error));
     }
     expect(songErrorMessage(new Error('boom'))).toBe(SONG_ERROR_MESSAGES['bad-file']);
+  });
+
+  it('a file of zeros or other garbage is a bad file, not "no guitar part" (M4 carry-over)', () => {
+    const garbage = [
+      new Uint8Array(1000),
+      new Uint8Array(100_000),
+      new Uint8Array(1000).fill(255),
+      Uint8Array.from({ length: 5000 }, (_, i) => (i * 7919 + 13) & 255),
+      new TextEncoder().encode('\u0089PNG\r\n\u001a\nhello world'),
+    ];
+    for (const bytes of garbage) {
+      expect(() => convertScore(loadScore(bytes))).toThrow(SONG_ERROR_MESSAGES['bad-file']);
+    }
+    // Every Guitar Pro fixture still passes the quick look at its first bytes.
+    for (const f of ['notes.gp3', 'full-song.gp5', 'tuning-alteration.gpx', 'beat-tempo-change.gp'])
+      expect(looksLikeGuitarPro(gpFile(f))).toBe(true);
   });
 
   it('a file with no playable guitar part says so', () => {

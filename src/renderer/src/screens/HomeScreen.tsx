@@ -1,7 +1,8 @@
 import { hrefFor } from '../app/routes';
 import { CHORD_PATH } from '../music/chords';
 import { LESSONS } from '../music/songs';
-import { setParam } from '../music/sets';
+import { dayPlan, planIntro } from '../practice/day-plan';
+import { minutesToday } from '../practice/practice-log';
 import { chordState, emptyProgress, masteredChords, todaysPlan } from '../practice/progress';
 import { useProgress } from '../practice/useProgress';
 import type { InputStatus } from '../audio/status';
@@ -21,35 +22,11 @@ export function HomeScreen() {
   const status = useInputStatus();
   const { doc } = useProgress();
   const progress = doc ?? emptyProgress();
-  // Today's plan from the player's progress: the weakest chord, the slowest pair, a song.
-  const plan = todaysPlan(progress);
-  const song = plan.song;
-  const steps = [
-    {
-      title: `Chords: ${plan.title}`,
-      detail: '8 min · repeat until clean',
-      href: `#/chord-drill?set=${setParam(plan.set)}`,
-    },
-    {
-      title: `One-minute changes: ${plan.pair[0]} and ${plan.pair[1]}`,
-      detail: '1 min · count your clean changes',
-      href: `#/one-minute?pair=${setParam(plan.pair)}`,
-    },
-    ...(song
-      ? [
-          {
-            title: `Song: ${song.song.title}`,
-            detail: song.unlocked
-              ? `6 min · ${song.song.source === 'lesson' ? 'a lesson in the app' : 'bring your Guitar Pro file'}`
-              : `6 min · after you master ${song.needs.join(', ')}`,
-            href:
-              song.song.source === 'lesson'
-                ? `${hrefFor('play')}?lesson=${song.song.id}`
-                : hrefFor('import'),
-          },
-        ]
-      : []),
-  ];
+  // Today's plan from the player's progress (the weakest chord, the slowest pair, a song),
+  // fitted into about 15 minutes (M5).
+  const plan = dayPlan(todaysPlan(progress));
+  const steps = plan.steps;
+  const intro = planIntro(doc ? minutesToday(doc, new Date()) : 0);
   const mastered = masteredChords(progress).size;
   const nextUp = CHORD_PATH.find((c) => chordState(progress, c) !== 'mastered');
   const tiles = [
@@ -68,21 +45,24 @@ export function HomeScreen() {
       <main className="home">
         <div className="home__intro">
           <h1>Welcome back</h1>
-          <p>Today&apos;s practice takes about 15 minutes.</p>
+          <p data-testid="plan-intro">{intro}</p>
         </div>
 
         <section className="plan" aria-label="Today's practice">
           <ol className="plan__steps">
             {steps.map((step, i) => (
               <li key={step.title} className="plan__step" data-current={i === 0}>
-                <span className="plan__number">{i + 1}</span>
-                <a href={step.href} className="plan__text">
+                <span className="plan__number" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <a href={step.href} className="plan__text" data-testid={`plan-step-${step.kind}`}>
                   <span className="plan__title">{step.title}</span>
                   <span className="plan__detail">{step.detail}</span>
                 </a>
               </li>
             ))}
           </ol>
+          {plan.later && <p className="plan__later">{plan.later}</p>}
           <a href={steps[0]!.href} className="start-button">
             <PlayIcon />
             Start practice

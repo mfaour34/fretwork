@@ -1,20 +1,18 @@
 // Results (design/Results.dc.html), right after a song practice: the score (and how it moved
 // since the first pass), each bar's state, one coaching tip, "practise the weak bars slower"
 // and "finish for today". Reached from the top navigation ("Progress") with no practice to
-// show, it lists the songs played so far with their best scores (charts over time are M5).
+// show, it is the Progress screen (ProgressScreen.tsx, M5).
 
 import { useState } from 'react';
 import { hashParams, hrefFor } from '../app/routes';
-import { BackLink } from '../components/BackLink';
-import { LESSONS } from '../music/songs';
+import { ProgressScreen } from './ProgressScreen';
 import { playOptionsHref } from '../practice/play-options';
 import { slowerSpeed, songReport } from '../practice/song-results';
 import { lastSession } from '../practice/song-session-store';
-import { useProgress } from '../practice/useProgress';
 
 export function ResultsScreen() {
   const [session] = useState(() => lastSession(hashParams(window.location.hash).get('song')));
-  if (!session) return <ProgressOverview />;
+  if (!session) return <ProgressScreen />;
   const report = songReport(session);
   if (!report.played) {
     return (
@@ -137,50 +135,6 @@ export function ResultsScreen() {
           </a>
         </div>
       </main>
-    </div>
-  );
-}
-
-function ProgressOverview() {
-  const { doc } = useProgress();
-  const songs = [...(doc?.songs ?? [])].sort((a, b) =>
-    b.lastPlayedAt.localeCompare(a.lastPlayedAt),
-  );
-  const title = (id: string, stored?: string) =>
-    stored ?? LESSONS.find((l) => l.id === id)?.title ?? 'A song';
-  return (
-    <div className="screen">
-      <div className="flow">
-        <div className="flow__top">
-          <BackLink to="home">Home</BackLink>
-        </div>
-        <main className="results">
-          <div className="results__intro">
-            <h1>Progress</h1>
-            <span className="results__meta">
-              Your songs and their best scores. Practice minutes and charts over time come later.
-            </span>
-          </div>
-          {songs.length ? (
-            <ul className="results__list" data-testid="songs-played">
-              {songs.map((s) => (
-                <li key={s.id}>
-                  <span>{title(s.id, s.title)}</span>
-                  <span className="results__list-meta">
-                    {s.bestScore !== undefined ? `best ${s.bestScore}%` : 'played'}
-                    {s.completed ? ' · played to the end' : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="results__meta">No songs played yet. Pick one on the Songs page.</p>
-          )}
-          <a href={hrefFor('import')} className="results__secondary">
-            Songs
-          </a>
-        </main>
-      </div>
     </div>
   );
 }

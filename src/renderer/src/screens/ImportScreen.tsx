@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ImportedSongMeta } from '../../../shared/songs';
+import { useEscape } from '../app/keyboard';
 import { hashParams, hrefFor } from '../app/routes';
 import { useProfile } from '../app/profile-context';
 import { BackLink } from '../components/BackLink';
@@ -41,6 +42,8 @@ function SongList() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const keepSong = useCallback(() => setRemoving(null), []);
+  useEscape(removing !== null, keepSong);
 
   const listSongs = useCallback(
     (): Promise<ImportedSongMeta[]> =>
@@ -157,6 +160,7 @@ function SongList() {
                           type="button"
                           className="text-button"
                           onClick={() => setRemoving(null)}
+                          autoFocus
                         >
                           Keep
                         </button>

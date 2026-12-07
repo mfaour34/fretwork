@@ -8,9 +8,11 @@ import { initialWait, stepsOf, waitReducer } from './song-practice';
 import {
   chipsFor,
   chordSpecOf,
+  chordTargetOf,
   inferFingers,
   nextChord,
   noteTargetOf,
+  songChordCandidates,
   stepView,
 } from './song-view';
 
@@ -172,5 +174,56 @@ describe('play along clicks and the link options', () => {
     });
     expect(parsePlayOptions('#/play?song=x&from=5&to=2&speed=9').range).toBeUndefined();
     expect(parsePlayOptions('#/play?song=x&speed=9').speed).toBe(1.2);
+  });
+});
+
+describe('"sounds like" candidates for a song chord (M4 carry-over)', () => {
+  const green = lesson('greensleeves');
+  const all = stepsOf(green, { from: 0, to: green.bars.length - 1 });
+  const bars = green.bars.map((b) => b.chordName);
+  const amStrum = all.find((s) => s.kind === 'chord' && s.event.chordName === 'Am')!;
+
+  it("are the song's other chords, as the song voices them, never the chord itself", () => {
+    const c = songChordCandidates(amStrum, all, bars);
+    expect(c.map((x) => x.name).sort()).toEqual(['E', 'Fmaj7', 'G']);
+    const g = c.find((x) => x.name === 'G')!;
+    expect(g.frets).toEqual([3, 2, 0, 0, 0, 3]);
+    expect(g.root).toBe(7);
+    expect(g.third).toBe(11);
+  });
+
+  it('take a melody song’s bar chords from the library, and skip same-sounding names', () => {
+    const ode = lesson('ode-to-joy');
+    const melody = stepsOf(ode, { from: 0, to: 3 });
+    // A C chord step with only melody notes elsewhere: G comes from the bar names.
+    const step = { ...amStrum, event: { ...amStrum.event, chordName: 'C', notes: [] } };
+    const fake = {
+      ...step,
+      event: {
+        ...step.event,
+        notes: [
+          { string: 1, fret: 3, midi: 48 },
+          { string: 2, fret: 2, midi: 52 },
+          { string: 3, fret: 0, midi: 55 },
+        ],
+      },
+    } as typeof amStrum;
+    const c = songChordCandidates(
+      fake,
+      melody,
+      ode.bars.map((b) => b.chordName),
+    );
+    expect(c.map((x) => x.name)).toEqual(['G']);
+    // "C/E" sounds the same notes as C: not a candidate.
+    expect(songChordCandidates(fake, melody, ['C/E', 'G']).map((x) => x.name)).toEqual(['G']);
+    expect(songChordCandidates(fake, melody, ['G', 'D', 'Am', 'E'], 2)).toHaveLength(2);
+  });
+
+  it('go to the chord tracker with the target', () => {
+    const c = songChordCandidates(amStrum, all, bars);
+    const t = chordTargetOf(amStrum, 100, 0.5, c);
+    expect(t.candidates.map((x) => x.name)).toEqual(c.map((x) => x.name));
+    expect(t.expected.name).toBe('Am');
+    expect(chordTargetOf(amStrum).candidates).toEqual([]);
   });
 });

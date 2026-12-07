@@ -7,6 +7,7 @@ import type { ShapeSpec } from '../audio/dsp/chord-analysis';
 import type { ChordTarget } from '../audio/dsp/chord-tracker';
 import type { NoteTarget } from '../audio/dsp/note-tracker';
 import { OPEN_MIDI } from '../music/strings';
+import { chordSpec } from '../music/targets';
 import { libraryChord, parseChordName } from '../songs/chord-names';
 import type { ConvertedSong, SongEvent } from '../songs/types';
 import type { SongStep, StepResult } from './song-practice';
@@ -216,11 +217,71 @@ export function chordSpecOf(e: SongEvent, name?: string): ShapeSpec {
   return { name: name ?? e.chordName ?? 'chord', frets, root, third };
 }
 
-/** Chord tracker target for a chord step (no "sounds like" candidates: songs vary too much). */
-export function chordTargetOf(step: SongStep, fromFrame?: number, beatS?: number): ChordTarget {
+/** Sounding pitch classes of a voicing, as a key ("0,4,7"). */
+function pitchClassKey(spec: ShapeSpec): string {
+  const pcs = new Set<number>();
+  spec.frets.forEach((f, s) => {
+    if (f !== null) pcs.add((OPEN_MIDI[s]! + f) % 12);
+  });
+  return [...pcs].sort((a, b) => a - b).join(',');
+}
+
+/** At most this many "sounds like" candidates per chord (each costs a little analysis). */
+export const MAX_SONG_CANDIDATES = 8;
+
+/**
+ * The chords a strum might sound like instead of this step's chord (M4 carry-over: on the
+ * mic another chord of the song passed as clean): the song's other chords as its chord
+ * events voice them (most strummed first), then the library shapes of its other bar chords
+ * (a melody song's chords). Only named chords whose notes differ from the expected one.
+ * The drill's "sounds like" tips (G6, C major 7 …) are left out: in a song they named
+ * chords the player never saw when another of the song's chords was played (probe: "That
+ * sounded like G6" for A minor), and the song's own chords are the likely mix-up.
+ */
+export function songChordCandidates(
+  step: SongStep,
+  songSteps: readonly SongStep[],
+  barChords: readonly (string | undefined)[] = [],
+  max = MAX_SONG_CANDIDATES,
+): ShapeSpec[] {
+  const expected = chordSpecOf(step.event);
+  const seen = new Set<string>([expected.name, pitchClassKey(expected)]);
+  const out: ShapeSpec[] = [];
+  const add = (c: ShapeSpec) => {
+    const key = pitchClassKey(c);
+    if (out.length >= max || seen.has(c.name) || seen.has(key)) return;
+    if (c.frets.every((f) => f === null)) return;
+    seen.add(c.name);
+    seen.add(key);
+    out.push(c);
+  };
+  // The song's chord events, one voicing per name, most strummed first.
+  const byName = new Map<string, { spec: ShapeSpec; n: number }>();
+  for (const s of songSteps) {
+    const name = s.event.chordName;
+    if (s.kind !== 'chord' || !name) continue;
+    const had = byName.get(name);
+    if (had) had.n++;
+    else byName.set(name, { spec: chordSpecOf(s.event), n: 1 });
+  }
+  [...byName.values()].sort((a, b) => b.n - a.n).forEach((c) => add(c.spec));
+  for (const name of barChords) {
+    const c = libraryChord(name);
+    if (c) add({ ...chordSpec(c), name: name! });
+  }
+  return out;
+}
+
+/** Chord tracker target for a chord step, with the chords it may sound like instead. */
+export function chordTargetOf(
+  step: SongStep,
+  fromFrame?: number,
+  beatS?: number,
+  candidates: readonly ShapeSpec[] = [],
+): ChordTarget {
   return {
     expected: chordSpecOf(step.event),
-    candidates: [],
+    candidates: [...candidates],
     ...(fromFrame !== undefined ? { fromFrame } : {}),
     ...(beatS !== undefined ? { beatS } : {}),
   };

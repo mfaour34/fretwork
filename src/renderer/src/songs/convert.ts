@@ -88,9 +88,24 @@ function newSettings(): alphaTab.Settings {
   return new alphaTab.Settings();
 }
 
+/**
+ * A quick look at the first bytes (as main/songs.ts does on import): GP3-GP5 start with a
+ * length byte and "FICHIER GUITAR PRO", GPX (GP6) with "BCFS" or "BCFZ", .gp (GP7+) is a
+ * zip ("PK"). alphaTab's other importers read some non-Guitar-Pro bytes as an empty score
+ * (a file of zeros became one empty guitar track: "no guitar part"), so anything else is a
+ * bad file.
+ */
+export function looksLikeGuitarPro(bytes: Uint8Array): boolean {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 40));
+  if (head.startsWith('PK\u0003\u0004')) return true;
+  if (head.startsWith('BCFS') || head.startsWith('BCFZ')) return true;
+  return head.includes('FICHIER GUITAR');
+}
+
 /** Parses a Guitar Pro file (gp3, gp4, gp5, gpx, gp). Throws SongError, never anything else. */
 export function loadScore(bytes: Uint8Array): Score {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) throw new SongError('bad-file');
+  if (!looksLikeGuitarPro(bytes)) throw new SongError('bad-file');
   try {
     return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, newSettings());
   } catch (error) {

@@ -208,6 +208,43 @@ describe('Store reads and writes', () => {
     expect((await makeStore().readProfile('p1', 'chordProgress')).songs).toEqual(songs);
   });
 
+  it('keeps practice minutes and chord bests (M5); older files still load', async () => {
+    const store = makeStore();
+    await mkdir(join(root, 'profiles', 'p1', 'progress'), { recursive: true });
+    await writeFile(
+      join(root, 'profiles', 'p1', 'progress', 'chords.json'),
+      JSON.stringify({ schemaVersion: 1, chords: [], pairs: [], songs: [] }),
+    );
+    expect((await store.readProfile('p1', 'chordProgress')).practice).toBeUndefined();
+    const practice = [{ day: '2026-12-07', seconds: { drill: 300, song: 120 } }];
+    const chordBests = [{ day: '2026-12-07', chord: 'A', best: 18 }];
+    await store.writeProfile('p1', 'chordProgress', {
+      schemaVersion: 1,
+      chords: [],
+      practice,
+      chordBests,
+    });
+    const back = await makeStore().readProfile('p1', 'chordProgress');
+    expect(back.practice).toEqual(practice);
+    expect(back.chordBests).toEqual(chordBests);
+    // Malformed lists are refused, not written.
+    await expect(
+      store.writeProfile('p1', 'chordProgress', {
+        schemaVersion: 1,
+        chords: [],
+        practice: [{ day: '2026-12-07', seconds: { drill: 'lots' } }] as never,
+      }),
+    ).rejects.toThrow(StoreError);
+    await expect(
+      store.writeProfile('p1', 'chordProgress', {
+        schemaVersion: 1,
+        chords: [],
+        chordBests: [{ day: '2026-12-07', chord: 'A' }] as never,
+      }),
+    ).rejects.toThrow(StoreError);
+    expect((await makeStore().readProfile('p1', 'chordProgress')).practice).toEqual(practice);
+  });
+
   it('remembers the active player across restarts', async () => {
     await makeStore().ensureProfiles();
     expect((await makeStore().getActiveProfile()).id).toBe('p1');

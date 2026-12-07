@@ -301,7 +301,7 @@
 }
 
 .song-row[data-unlocked='false'] {
-  opacity: 0.6;
+  opacity: 0.8; /* M5: keeps its text at AA contrast */
 }
 
 .song-row__text {

@@ -9,6 +9,7 @@
 // - Section loop, speed, the Sound menu, one feedback sentence, the mic-mode banner.
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEscape } from '../app/keyboard';
 import { hrefFor } from '../app/routes';
 import { useProfile } from '../app/profile-context';
 import type { BackingPlayer } from '../audio/backing';
@@ -20,7 +21,7 @@ import { FretDiagram, StringsPicture } from '../components/FretDiagram';
 import { BackIcon, CheckIcon } from '../components/icons';
 import { stringShortName } from '../music/strings';
 import { type PlayOptions, clampSpeed, parsePlayOptions } from '../practice/play-options';
-import { normaliseProgress, recordSongPlay } from '../practice/progress';
+import { normaliseProgress } from '../practice/progress';
 import {
   type AlongState,
   type AlongTiming,
@@ -45,9 +46,25 @@ import {
   type AlongAction,
   type WaitAction,
 } from '../practice/song-practice';
-import { type SongSession, passScore } from '../practice/song-results';
+import type { SongSession } from '../practice/song-results';
+import {
+  NO_SONG_SAVE,
+  SONG_SAVE_AFTER_MS,
+  SONG_SAVE_MAX_WAIT_MS,
+  type SongSaveMark,
+  nextSongSave,
+  recordSongSave,
+  somethingPlayed,
+} from '../practice/song-save';
 import { setLastSession } from '../practice/song-session-store';
-import { chipsFor, chordTargetOf, nextChord, noteTargetOf, stepView } from '../practice/song-view';
+import {
+  chipsFor,
+  chordTargetOf,
+  nextChord,
+  noteTargetOf,
+  songChordCandidates,
+  stepView,
+} from '../practice/song-view';
 import { updateProgress } from '../practice/useProgress';
 import { inputSampleRate } from '../practice/useStrums';
 import { type Score, songErrorMessage } from '../songs/convert';
@@ -177,6 +194,10 @@ function SongPractice({
   const [loop, setLoop] = useState(opts.loop ?? false);
   const [playing, setPlaying] = useState(false);
   const [soundOpen, setSoundOpen] = useState(false);
+  // Escape closes the Sound menu and puts focus back on its button (M5).
+  const soundButton = useRef<HTMLButtonElement>(null);
+  const closeSound = useCallback(() => setSoundOpen(false), []);
+  useEscape(soundOpen, closeSound, soundButton);
   const [metronomeOn, setMetronomeOn] = useState(true);
   const [countIn, setCountIn] = useState(true);
   const profileInput = inputManager.savedProfile;
@@ -189,9 +210,14 @@ function SongPractice({
   const [posMs, setPosMs] = useState<number | null>(null);
   const [countingIn, setCountingIn] = useState(false);
   const [startedAt] = useState(() => Date.now());
-  const saved = useRef(false);
 
   const steps = useMemo(() => stepsOf(song, range), [song, range]);
+  // The chords a strum may sound like instead of the expected one: the song's other chords.
+  const candidatesOf = useMemo(() => {
+    const all = stepsOf(song, fullRange(song));
+    const barChords = song.bars.map((b) => b.chordName);
+    return (step: SongStep) => songChordCandidates(step, all, barChords);
+  }, [song]);
   const [state, dispatch] = useReducer(reducer, null, () =>
     (opts.mode ?? 'wait') === 'wait'
       ? initialWait(stepsOf(song, opts.range ?? fullRange(song)), opts.loop ?? false)
@@ -207,8 +233,7 @@ function SongPractice({
   const archive = useCallback(() => {
     const s = latest.current;
     const passes = [...s.passes, s.results];
-    if (passes.some((p) => p.some((r) => r.outcome !== 'pending' && r.outcome !== 'auto')))
-      history.current.push({ steps: s.steps, passes, mode: s.mode });
+    if (somethingPlayed(passes)) history.current.push({ steps: s.steps, passes, mode: s.mode });
   }, []);
 
   // New bars or a new mode: start afresh (keeping what was played for Results).
@@ -258,7 +283,7 @@ function SongPractice({
     const now = Math.round(clockNow() * sr) - Math.round(0.05 * sr);
     if (step.kind === 'chord') {
       inputManager.setNoteTargets(null);
-      inputManager.setChordTarget(chordTargetOf(step, now));
+      inputManager.setChordTarget(chordTargetOf(step, now, undefined, candidatesOf(step)));
     } else {
       inputManager.setChordTarget(null);
       inputManager.setNoteTargets({ targets: [noteTargetOf(step, now)], reportMisses: true });
@@ -379,7 +404,12 @@ function SongPractice({
         const bar = song.bars[next.seq];
         const beatS = bar ? ((60 / bar.tempoBpm) * (4 / (bar.den || 4))) / t.speed : undefined;
         inputManager.setChordTarget(
-          chordTargetOf(next, Math.round(stepFrame(next, t) - 0.15 * t.sampleRate), beatS),
+          chordTargetOf(
+            next,
+            Math.round(stepFrame(next, t) - 0.15 * t.sampleRate),
+            beatS,
+            candidatesOf(next),
+          ),
         );
       }
       const lastBar = song.bars[range.to];
@@ -393,7 +423,7 @@ function SongPractice({
       }
     }, 100);
     return () => window.clearInterval(timer);
-  }, [playing, mode, loop, range, song, startAlong, stopAlong]);
+  }, [playing, mode, loop, range, song, startAlong, stopAlong, candidatesOf]);
 
   const togglePlay = () => {
     if (playing) {
@@ -416,13 +446,15 @@ function SongPractice({
   };
 
   // ---------------------------------------------------------------- results
+  // What was played so far (it doesn't change the history: it is also saved as it goes).
   const session = useCallback((): SongSession => {
-    archive();
-    const all = history.current;
-    history.current = [];
+    const s = latest.current;
+    const current = [...s.passes, s.results];
+    const all = somethingPlayed(current)
+      ? [...history.current, { steps: s.steps, passes: current, mode: s.mode }]
+      : history.current;
     // The latest mode and bars played, with all their passes.
     const lastRun = all[all.length - 1];
-    const s = latest.current;
     const barChords: Record<number, string | undefined> = {};
     for (const b of song.bars) barChords[b.seq] = b.chordName;
     const passes = lastRun?.passes ?? [s.results];
@@ -449,26 +481,20 @@ function SongPractice({
       minutes: Math.max(1, Math.round((Date.now() - startedAt) / 60000)),
       completed,
     };
-  }, [archive, song, range, sections, speed, startedAt]);
+  }, [song, range, sections, speed, startedAt]);
 
+  // Saved as it goes (a little after each change, at least every 10 s while playing), when
+  // the window closes or hides, on Done and on leaving: one practice counts as one play.
+  const saveMark = useRef<SongSaveMark>(NO_SONG_SAVE);
   const saveSession = useCallback(
     async (s: SongSession) => {
-      const played = s.passes.some((p) =>
-        p.some((r) => r.outcome !== 'pending' && r.outcome !== 'auto'),
-      );
-      if (!played || !profile || saved.current) return;
-      saved.current = true;
-      const scores = s.passes
-        .map((p) => passScore(s.steps, p))
-        .filter((x): x is number => x !== null);
+      if (!profile) return;
+      const next = nextSongSave(s, saveMark.current);
+      if (!next) return;
+      saveMark.current = next.mark;
       try {
         await updateProgress(profile.id, (doc) =>
-          recordSongPlay(normaliseProgress(doc), {
-            id: s.songId,
-            title: s.title,
-            score: scores[scores.length - 1] ?? 0,
-            completed: s.completed,
-          }),
+          recordSongSave(normaliseProgress(doc), next.play, next.again),
         );
       } catch (e) {
         console.error('[play] could not save the song result', e);
@@ -486,15 +512,39 @@ function SongPractice({
     window.location.hash = `#/results?song=${encodeURIComponent(song.id)}`;
   };
 
-  // Leaving without "Done" still saves what was played.
-  const leaveSave = useRef(() => undefined as void);
+  /** When the oldest unsaved change came (performance.now()), or null. */
+  const unsavedSince = useRef<number | null>(null);
+  const saveNow = useRef(() => undefined as void);
   useEffect(() => {
-    leaveSave.current = () => {
-      if (saved.current) return;
+    saveNow.current = () => {
+      unsavedSince.current = null;
       void saveSession(session());
     };
   });
-  useEffect(() => () => leaveSave.current(), []);
+  useEffect(() => {
+    if (!somethingPlayed([...state.passes, state.results]) && !history.current.length) return;
+    const now = performance.now();
+    unsavedSince.current ??= now;
+    const wait = Math.min(SONG_SAVE_AFTER_MS, unsavedSince.current + SONG_SAVE_MAX_WAIT_MS - now);
+    const t = window.setTimeout(() => saveNow.current(), Math.max(0, wait));
+    return () => window.clearTimeout(t);
+  }, [state]);
+  useEffect(() => {
+    const save = () => saveNow.current();
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') save();
+    };
+    window.addEventListener('pagehide', save);
+    window.addEventListener('beforeunload', save);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      window.removeEventListener('beforeunload', save);
+      document.removeEventListener('visibilitychange', hidden);
+      // Leaving without "Done" still saves what was played.
+      save();
+    };
+  }, []);
 
   // ---------------------------------------------------------------- the view
   const changeMode = (m: Mode) => {
@@ -716,22 +766,20 @@ function SongPractice({
             </div>
           </div>
 
-          {feedback && (
-            <div
-              className="feedback"
-              data-tone={feedback.tone}
-              role="status"
-              data-testid="feedback"
-            >
-              <span className="feedback__icon" aria-hidden="true">
-                {feedback.icon}
-              </span>
-              <span className="feedback__body">
-                <span className="feedback__title">{feedback.title}</span>
-                <span className="feedback__text">{feedback.text}</span>
-              </span>
-            </div>
-          )}
+          {/* The live region is always there, so a screen reader reads each new sentence. */}
+          <div className="live-region" role="status" aria-atomic="true">
+            {feedback && (
+              <div className="feedback" data-tone={feedback.tone} data-testid="feedback">
+                <span className="feedback__icon" aria-hidden="true">
+                  {feedback.icon}
+                </span>
+                <span className="feedback__body">
+                  <span className="feedback__title">{feedback.title}</span>
+                  <span className="feedback__text">{feedback.text}</span>
+                </span>
+              </div>
+            )}
+          </div>
           {backingNote && mode === 'along' && <p className="play__note">{backingNote}</p>}
 
           <div className="play__progress">
@@ -859,6 +907,7 @@ function SongPractice({
             className="footer-button"
             aria-expanded={soundOpen}
             onClick={() => setSoundOpen((o) => !o)}
+            ref={soundButton}
           >
             Sound
           </button>

@@ -1,6 +1,8 @@
 import { type ComponentType, useEffect } from 'react';
 import type { ScreenId } from './app/routes';
 import { useScreen } from './app/useScreen';
+import { useKeyboardHelp } from './app/keyboard';
+import { usePracticeClock } from './practice/usePracticeClock';
 import { ChordDrillScreen } from './screens/ChordDrillScreen';
 import { ChordsScreen } from './screens/ChordsScreen';
 import { HomeScreen } from './screens/HomeScreen';
@@ -25,6 +27,9 @@ const SCREENS: Record<ScreenId, ComponentType> = {
 
 export function App() {
   const { screen, hash } = useScreen();
+  // M5: active practice time per day, and keyboard help (radio arrows, Space on links).
+  usePracticeClock(screen);
+  useKeyboardHelp();
   // Ctrl+Shift+R: the hidden "Record test takes" screen. The main process catches the real
   // key press first (before Chromium's hard reload); this covers key events sent to the page.
   useEffect(() => {

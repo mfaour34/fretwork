@@ -82,6 +82,25 @@ const profileChecks: Record<ProfileDocKey, Check> = {
             typeof s.id === 'string' &&
             typeof s.lastPlayedAt === 'string' &&
             (s.bestScore === undefined || typeof s.bestScore === 'number'),
+        ))) &&
+    // M5: practice minutes per day and chord bests per day (both optional).
+    (d.practice === undefined ||
+      (Array.isArray(d.practice) &&
+        d.practice.every(
+          (p) =>
+            isRecord(p) &&
+            typeof p.day === 'string' &&
+            isRecord(p.seconds) &&
+            Object.values(p.seconds).every((v) => typeof v === 'number' && Number.isFinite(v)),
+        ))) &&
+    (d.chordBests === undefined ||
+      (Array.isArray(d.chordBests) &&
+        d.chordBests.every(
+          (b) =>
+            isRecord(b) &&
+            typeof b.day === 'string' &&
+            typeof b.chord === 'string' &&
+            typeof b.best === 'number',
         ))),
 };
 

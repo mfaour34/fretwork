@@ -2,7 +2,8 @@
 // at 30 changes a minute), the power-chord stage, ready-made sets, "Pick my own chords" (up
 // to 4), and the songs the player can play now.
 
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useEscape } from '../app/keyboard';
 import { hrefFor } from '../app/routes';
 import { CheckIcon, PlayIcon } from '../components/icons';
 import { TopNav } from '../components/TopNav';
@@ -18,6 +19,7 @@ import {
   todaysPlan,
 } from '../practice/progress';
 import { useProgress } from '../practice/useProgress';
+import { dayPlan } from '../practice/day-plan';
 
 const STATE_WORDS: Record<PathChord['state'], string> = {
   mastered: 'mastered',
@@ -78,6 +80,10 @@ export function ChordsScreen() {
   const songs = songsForPlayer(masteredChords(progress));
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<ChordName[]>([]);
+  const pickButton = useRef<HTMLButtonElement>(null);
+  const closePicker = useCallback(() => setPicking(false), []);
+  useEscape(picking, closePicker, pickButton);
+  const drillMinutes = dayPlan(plan).steps[0]!.minutes;
 
   const toggle = (name: ChordName) =>
     setPicked((p) =>
@@ -89,7 +95,7 @@ export function ChordsScreen() {
       <TopNav current="chords" />
       <main className="chords">
         <section className="chords__today" aria-label="Today's chords">
-          <span className="eyebrow">Today&apos;s chords · 8 min</span>
+          <span className="eyebrow">Today&apos;s chords · {drillMinutes} min</span>
           <h1 className="chords__title">{plan.title}</h1>
           <a href={drillHref(plan.set)} className="start-button start-button--large">
             <PlayIcon />
@@ -137,6 +143,7 @@ export function ChordsScreen() {
             type="button"
             className="text-button text-button--amber"
             aria-expanded={picking}
+            ref={pickButton}
             onClick={() => setPicking((p) => !p)}
           >
             {picking ? 'Close' : 'Pick my own chords'}

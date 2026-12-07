@@ -255,17 +255,20 @@ export function ChordDrillScreen() {
         </div>
 
         <div className="drill__side">
-          {fb && (
-            <div className="feedback" data-tone={fb.tone} role="status" data-testid="feedback">
-              <span className="feedback__icon" aria-hidden="true">
-                {fb.icon}
-              </span>
-              <span className="feedback__body">
-                <span className="feedback__title">{fb.title}</span>
-                <span className="feedback__text">{fb.text}</span>
-              </span>
-            </div>
-          )}
+          {/* The live region is always there, so a screen reader reads each new sentence. */}
+          <div className="live-region" role="status" aria-atomic="true">
+            {fb && (
+              <div className="feedback" data-tone={fb.tone} data-testid="feedback">
+                <span className="feedback__icon" aria-hidden="true">
+                  {fb.icon}
+                </span>
+                <span className="feedback__body">
+                  <span className="feedback__title">{fb.title}</span>
+                  <span className="feedback__text">{fb.text}</span>
+                </span>
+              </div>
+            )}
+          </div>
           {guide && guide.kind !== 'none' && fb?.title.startsWith('Change between') !== true && (
             <p className="drill__guide">{guide.text}</p>
           )}

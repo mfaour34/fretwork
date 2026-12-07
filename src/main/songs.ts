@@ -29,7 +29,8 @@ export const SONG_MESSAGES = {
   wrongType: 'That isn’t a Guitar Pro file: pick one ending in .gp, .gp5, .gpx, .gp4 or .gp3.',
   empty: 'That file is empty.',
   tooBig: 'That file is too big to be a Guitar Pro song.',
-  notGuitarPro: "That file doesn't look like a Guitar Pro file, or it may be damaged.",
+  // The same sentence as the renderer's bad file (songs/convert.ts 'bad-file').
+  notGuitarPro: "This file couldn't be read: it may be damaged, or not a Guitar Pro file.",
   cantSave: "The song couldn't be saved, so check there is free space on the disk and try again.",
 } as const;
 

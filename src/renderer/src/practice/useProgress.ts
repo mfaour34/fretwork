@@ -18,16 +18,42 @@ export interface ProgressState {
   error: string | null;
 }
 
-export async function updateProgress(
+/**
+ * Progress writes run one after another (M5): each reads the file, changes it and writes it,
+ * so two saves at the same moment (the drill and the practice clock, say) both land.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+let pending = 0;
+
+export function updateProgress(
   profileId: ProfileId,
   change: (doc: ChordProgressDoc) => ChordProgressDoc,
 ): Promise<ChordProgressDoc> {
-  const current = normaliseProgress(
-    await window.fretwork.store.readProfile(profileId, 'chordProgress'),
-  );
-  const next = change(current);
-  await window.fretwork.store.writeProfile(profileId, 'chordProgress', next);
-  return next;
+  pending++;
+  const run = queue.then(async () => {
+    try {
+      const current = normaliseProgress(
+        await window.fretwork.store.readProfile(profileId, 'chordProgress'),
+      );
+      const next = change(current);
+      await window.fretwork.store.writeProfile(profileId, 'chordProgress', next);
+      return next;
+    } finally {
+      pending--;
+    }
+  });
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** True while a progress write is queued or running (a backup restore waits for it). */
+export function progressSaving(): boolean {
+  return pending > 0;
+}
+
+/** Resolves when every progress write queued so far has finished. */
+export function progressSaved(): Promise<void> {
+  return queue.then(() => undefined);
 }
 
 export function useProgress(): ProgressState {

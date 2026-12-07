@@ -199,7 +199,11 @@ export function problemFeedback(p: Problem): Feedback {
 
 /**
  * A strum good enough for the chord: clean, an extra string (the chord itself was there),
- * or unsure with most of its strings heard and none missing.
+ * or unsure with most of its strings heard and none missing. (Another of the song's chords
+ * is told apart by the tracker's "sounds like" candidates, song-view.ts; a check here on
+ * which strings were heard, the chord's root and third say, was tried and dropped: on the
+ * mic a right E or Em often hears neither its low E nor its open high E, and lost 4 of 72
+ * right strums on the synthetic mic takes.)
  */
 export function strumCounts(r: StrumResult): boolean {
   if (r.single) return false;

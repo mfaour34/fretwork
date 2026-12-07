@@ -270,3 +270,21 @@ describe('the easy F (Fmaj7), a song-only shape', () => {
     expect(green.needs).toEqual(['G']);
   });
 });
+
+describe('arrangement details (M4 carry-overs)', () => {
+  const song = (id: string) => convertScore(loadTex(LESSON_TEX[id]!), { id, source: 'bundled' });
+
+  it("Ode to Joy's last melody bar resolves to C", () => {
+    const ode = song('ode-to-joy');
+    const last = ode.bars[7]!;
+    expect(last.chordChanges?.map((c) => c.name)).toEqual(['G', 'C']);
+    const notes = ode.events.filter((e) => e.seq === last.seq);
+    expect(notes.map((e) => e.chordName)).toEqual(['G', 'C', 'C']);
+  });
+
+  it('Greensleeves bar 8 is E (the dominant before the last Am), not the easy F', () => {
+    const green = song('greensleeves');
+    expect(green.bars[7]!.chordChanges?.map((c) => c.name)).toEqual(['E']);
+    expect(green.bars[8]!.chordName).toBe('Am');
+  });
+});

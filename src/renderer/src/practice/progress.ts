@@ -6,6 +6,7 @@ import type { ChordProgress, PairProgress } from '../../../shared/model';
 import { type ChordProgressDoc, SCHEMA_VERSION, type SongPlay } from '../../../shared/store-types';
 import { CHORD_NAMES, type ChordName, OPEN_PATH, POWER_PATH, isChordName } from '../music/chords';
 import { type SongStatus, songsForPlayer } from '../music/songs';
+import { localDay, recordChordBest } from './practice-log';
 
 /** The next chord on the path unlocks at this many changes a minute (plan M3). */
 export const UNLOCK_PER_MINUTE = 30;
@@ -28,6 +29,8 @@ export function normaliseProgress(doc: ChordProgressDoc | null | undefined): Cho
     chords: doc.chords.filter((c) => isChordName(c.name)),
     pairs: (doc.pairs ?? []).filter((p) => isChordName(p.a) && isChordName(p.b)),
     ...(doc.songs ? { songs: doc.songs } : {}),
+    ...(doc.practice ? { practice: doc.practice } : {}),
+    ...(doc.chordBests ? { chordBests: doc.chordBests } : {}),
   };
 }
 
@@ -200,7 +203,10 @@ export function recordOneMinute(
     if (j >= 0) chords[j] = updated;
     else chords.push(updated);
   }
-  return withStates({ ...doc, chords, pairs });
+  // M5: the day's best per chord, for the Progress chart.
+  let withBests: ChordProgressDoc = { ...doc, chords, pairs };
+  for (const name of [a, b]) withBests = recordChordBest(withBests, localDay(now), name, count);
+  return withStates(withBests);
 }
 
 // ---------------------------------------------------------------- today's plan
