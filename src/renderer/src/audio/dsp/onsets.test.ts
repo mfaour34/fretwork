@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { addNote, addNoiseDb, quantise16 } from '../../../../test-utils/synth';
 import { readRecording } from '../../../../test-utils/wav';
 import { analyseRecording } from './analyse';
+import { Detector } from './detector';
 import { findProblems } from '../problems';
 import { midiToHz } from './stats';
 
@@ -190,7 +191,7 @@ describe('onsets: chords left to ring (the chord drill)', () => {
       findProblems({
         kind: 'usb-amp',
         recentStrumPeaksDb: a.onsets.map((o) => o.peakDb),
-        quietestFloorDb: a.floorDb,
+        settledFloorDb: a.floorDb,
         recentlyClipped: false,
         reverb: 'unknown',
         processingOn: [],
@@ -256,5 +257,78 @@ describe('onsets: profiles', () => {
     const { hit, extra } = score(found, expected);
     expect(hit).toBe(expected.length);
     expect(extra).toBe(0);
+  });
+});
+
+// M2 round-2: a mains hum present from the start was taken for ringing strings, so the
+// floor stayed at -98 dB and "Some hum or hiss on the amp" could never show.
+describe('noise floor: hum and fans', () => {
+  function background(kind: 'hum50' | 'hum60' | 'fan', seconds: number): Float32Array {
+    const x = new Float32Array(SR * seconds);
+    addNoiseDb(x, kind === 'fan' ? -50 : -90);
+    if (kind !== 'fan') {
+      const f = kind === 'hum50' ? 50 : 60;
+      const a = 10 ** (-60 / 20) * Math.SQRT2;
+      for (let i = 0; i < x.length; i++) {
+        const t = i / SR;
+        x[i] =
+          x[i]! + a * (Math.sin(2 * Math.PI * f * t) + 0.5 * Math.sin(2 * Math.PI * 3 * f * t));
+      }
+    }
+    return x;
+  }
+
+  /** The floor reported by the detector at `atS` seconds. */
+  function floorAt(x: Float32Array, atS: number): number {
+    const d = new Detector({ sampleRate: SR });
+    let floor = NaN;
+    for (let s = 0; s < x.length; s += 128) {
+      for (const e of d.push(x.subarray(s, s + 128), s)) {
+        if (e.type === 'level' && e.frame / SR <= atS) floor = e.floorDb;
+      }
+    }
+    return floor;
+  }
+
+  it.each(['hum50', 'hum60', 'fan'] as const)(
+    '%s from the start is learned within 4 s and shows the warning',
+    (kind) => {
+      for (const strums of [false, true]) {
+        const x = background(kind, 20);
+        if (strums) {
+          for (let t = 2; t < 19; t += 3) {
+            E_MAJOR.forEach((m, j) =>
+              addNote(x, SR, t + j * 0.01, midiToHz(m), 0.03, { tau: 1.5 }),
+            );
+          }
+        }
+        const expectDb = kind === 'fan' ? -50 : -59;
+        for (const at of [4, 19]) {
+          const floor = floorAt(x, at);
+          expect(floor).toBeGreaterThan(expectDb - 4);
+          expect(floor).toBeLessThan(expectDb + 3);
+          const problems = findProblems({
+            kind: 'usb-amp',
+            recentStrumPeaksDb: [],
+            settledFloorDb: floor,
+            recentlyClipped: false,
+            reverb: 'unknown',
+            processingOn: [],
+          }).map((p) => p.id);
+          expect(problems).toContain('noise');
+        }
+      }
+    },
+  );
+
+  it('a hum that comes on later, with nobody playing, is learned within about 3 s', () => {
+    const x = background('hum50', 12);
+    const quiet = Math.round(4 * SR);
+    // Silence (amp dither only) for 4 s, then the hum.
+    const y = new Float32Array(x.length);
+    addNoiseDb(y, -90);
+    y.set(x.subarray(quiet), quiet);
+    expect(floorAt(y, 3.5)).toBeLessThan(-85);
+    expect(floorAt(y, 7.5)).toBeGreaterThan(-63);
   });
 });

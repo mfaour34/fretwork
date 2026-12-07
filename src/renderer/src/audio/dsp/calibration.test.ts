@@ -128,6 +128,37 @@ describe('calibration', () => {
 
   // M2 re-validation: an early player was read as 586 ms late, and a true 640 ms (about one
   // beat) was saved as -27 ms.
+  // M2 round-2: a true 520-667 ms with the last pluck missing, or with plucks during the
+  // count-in, lined up as well one beat earlier and was saved as -147...-27 ms.
+  it.each([520, 580, 640])('refuses a %i ms run whose last pluck is missing', (latency) => {
+    const clicks = clickTimes(1);
+    const jitter = [6, -4, 9, -7, 2, -10, 5];
+    const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (latency + j) / 1000);
+    const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(['unclear', 'too-late']).toContain(r.reason);
+    if (r.latencyMs !== null && !r.ok)
+      expect(r.reason === 'unclear' || r.latencyMs > 500).toBe(true);
+    if (!r.ok) expect(retryMessage(r)).toMatch(/Try again/);
+  });
+
+  it.each([520, 580, 640])('refuses a %i ms run with a pluck during the count-in', (latency) => {
+    const clicks = clickTimes(1);
+    const jitter = [3, 6, -4, 9, -7, 2, -10, 5, -1];
+    const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS - 1 + i]! + (latency + j) / 1000);
+    const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe('unclear');
+  });
+
+  it('still accepts a normal run with the last pluck missing', () => {
+    const clicks = clickTimes(1);
+    const jitter = [6, -4, 9, -7, 2, -10, 5];
+    const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (60 + j) / 1000);
+    const r = calibrate(onsets, clicks, { maxJitterMs: 25 });
+    expect(r.ok).toBe(true);
+  });
+
   it('handles a player 80 ms early', () => {
     const clicks = clickTimes(1);
     const jitter = [6, -4, 9, -7, 2, -10, 5, -1];
@@ -196,7 +227,7 @@ describe('calibration', () => {
 
   it('has a kind message for every way a run can fail', () => {
     const base = { ok: false as const, matched: 3, jitterMs: 40, latencyMs: 30, matchedClicks: [] };
-    for (const reason of ['too-few', 'uneven', 'too-late', 'too-early'] as const) {
+    for (const reason of ['too-few', 'uneven', 'too-late', 'too-early', 'unclear'] as const) {
       const text = retryMessage({ ...base, reason });
       expect(text.length).toBeGreaterThan(20);
       expect(text).not.toMatch(/wrong/i);

@@ -12,8 +12,8 @@ export interface SetupSignal {
   kind: InputKind;
   /** Peaks of the most recent strums (onsets), dBFS, newest last. */
   recentStrumPeaksDb: readonly number[];
-  /** The lowest noise floor seen since the input opened, dBFS; null at first. */
-  quietestFloorDb: number | null;
+  /** The settled noise floor (input-manager.ts), dBFS; null at first. */
+  settledFloorDb: number | null;
   /** Clipped samples in the last few seconds. */
   recentlyClipped: boolean;
   reverb: ReverbVerdict;
@@ -94,7 +94,7 @@ export function findProblems(s: SetupSignal): Problem[] {
           },
     );
   }
-  if (s.quietestFloorDb !== null && s.quietestFloorDb > NOISY_FLOOR_DB[s.kind]) {
+  if (s.settledFloorDb !== null && s.settledFloorDb > NOISY_FLOOR_DB[s.kind]) {
     out.push(
       amp
         ? {

@@ -54,7 +54,7 @@ export function LevelCheck({
   const problems: Problem[] = findProblems({
     kind,
     recentStrumPeaksDb: strumPeaks,
-    quietestFloorDb: level.quietestFloorDb,
+    settledFloorDb: level.settledFloorDb,
     recentlyClipped: level.clipping,
     reverb: reverbVerdict(tails),
     processingOn: status.processingOn,
@@ -217,7 +217,7 @@ export function LevelCheck({
         <button
           type="button"
           className="primary-button"
-          onClick={() => onNext(level.quietestFloorDb)}
+          onClick={() => onNext(level.settledFloorDb)}
           disabled={!open}
         >
           Continue

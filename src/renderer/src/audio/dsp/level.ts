@@ -43,6 +43,12 @@ export const FLOOR_RISE_DB_PER_S = 1;
 export const FLOOR_FIRST_RISE_DB_PER_S = 10;
 /** The first levels this long give the starting floor. */
 export const FLOOR_INIT_S = 0.25;
+/**
+ * A background that stays this steady (dB, over FLOOR_STEADY_S with nothing played) is
+ * learned at once: ringing strings decay, a hum or a fan doesn't.
+ */
+export const FLOOR_STEADY_DB = 2;
+export const FLOOR_STEADY_S = 2;
 
 /**
  * The noise floor: a low percentile of recent levels, learned only while nobody plays.
@@ -58,9 +64,20 @@ export const FLOOR_INIT_S = 0.25;
  *   (a fan or hum that comes on);
  * - it falls at once, but rises slowly (FLOOR_RISE_DB_PER_S), faster only before the first
  *   attack.
+ * - but a background that sounds like one (not a guitar: no strong partials, or a mains hum)
+ *   and stays steady within FLOOR_STEADY_DB for FLOOR_STEADY_S with nothing played is
+ *   learned at once (M2 validation: a hum present from the start was mistaken for ringing
+ *   strings, and the hum warning could never appear).
  */
 export class NoiseFloor {
   private readonly levels: Float64Array;
+  /** Every level, played or not, for the steadiness check. */
+  private readonly raw: Float64Array;
+  private rawCount = 0;
+  private rawNext = 0;
+  private readonly perSecond: number;
+  private backgroundLike = false;
+  private sinceSteadyCheck = 0;
   private count = 0;
   private next = 0;
   private sinceUpdate = 0;
@@ -75,21 +92,30 @@ export class NoiseFloor {
   private soundAtStart = false;
 
   /**
-   * @param windowSize levels kept for the percentile
+   * @param perSecond levels pushed per second
+   * @param windowS seconds of levels kept for the percentile
    * @param fraction the percentile (0.05 = 5th)
    * @param updateEvery recompute after this many pushes
    */
   constructor(
-    windowSize: number,
+    perSecond: number,
+    windowS: number,
     private readonly fraction = 0.1,
     private readonly updateEvery = 8,
   ) {
-    this.levels = new Float64Array(Math.max(8, Math.round(windowSize)));
+    this.perSecond = perSecond;
+    this.levels = new Float64Array(Math.max(8, Math.round(windowS * perSecond)));
+    this.raw = new Float64Array(Math.max(8, Math.round(FLOOR_STEADY_S * perSecond)));
   }
 
   /** The input opened on a tonal sound (strings ringing): don't learn from the start. */
   markSoundAtStart(): void {
     this.soundAtStart = true;
+  }
+
+  /** Whether the sound now is background-like (no strong partials, or a mains hum). */
+  setBackgroundLike(backgroundLike: boolean): void {
+    this.backgroundLike = backgroundLike;
   }
 
   /** An attack (onset) at `timeS`. */
@@ -101,6 +127,9 @@ export class NoiseFloor {
   /** One level (dBFS) at `timeS`; it is used only if nobody seems to be playing. */
   push(db: number, timeS: number): void {
     if (this.startTime === null) this.startTime = timeS;
+    this.raw[this.rawNext] = db;
+    this.rawNext = (this.rawNext + 1) % this.raw.length;
+    this.rawCount = Math.min(this.rawCount + 1, this.raw.length);
     if (!this.initialised) {
       this.store(db);
       if (timeS - this.startTime < FLOOR_INIT_S) return;
@@ -121,6 +150,10 @@ export class NoiseFloor {
       return;
     }
     const since = timeS - this.lastAttack;
+    if (++this.sinceSteadyCheck >= this.perSecond / 4) {
+      this.sinceSteadyCheck = 0;
+      if (since > FLOOR_STEADY_S && this.backgroundLike && this.learnSteady()) return;
+    }
     const quiet =
       !this.attacked ||
       since > FLOOR_LONG_QUIET_S ||
@@ -141,6 +174,27 @@ export class NoiseFloor {
     this.learnedS = 0;
     const rate = this.attacked ? FLOOR_RISE_DB_PER_S : FLOOR_FIRST_RISE_DB_PER_S;
     this.value = target <= this.value ? target : Math.min(target, this.value + rate * dt);
+  }
+
+  /** A steady background over the last FLOOR_STEADY_S: learn it now. */
+  private learnSteady(): boolean {
+    if (this.rawCount < this.raw.length) return false;
+    const n = this.raw.length;
+    const quarter = Math.floor(n / 4);
+    const parts: number[] = [];
+    for (let p = 0; p < 4; p++) {
+      const part = new Float64Array(quarter);
+      for (let i = 0; i < quarter; i++) part[i] = this.raw[(this.rawNext + p * quarter + i) % n]!;
+      parts.push(percentile(part, 0.2));
+    }
+    if (Math.max(...parts) - Math.min(...parts) > FLOOR_STEADY_DB) return false;
+    const target = Math.max(MIN_FLOOR_DB, percentile(this.raw, this.fraction));
+    if (target <= this.value) return false; // falling is handled anyway
+    this.value = target;
+    this.count = 0;
+    this.next = 0;
+    for (let i = 0; i < n; i++) this.store(this.raw[(this.rawNext + i) % n]!);
+    return true;
   }
 
   private store(db: number): void {

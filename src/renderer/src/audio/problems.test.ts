@@ -6,7 +6,7 @@ import { INITIAL_STATUS, type InputStatus, alertText, pillView } from './status'
 const ok: SetupSignal = {
   kind: 'usb-amp',
   recentStrumPeaksDb: [-30, -28, -31],
-  quietestFloorDb: -90,
+  settledFloorDb: -90,
   recentlyClipped: false,
   reverb: 'ok',
   processingOn: [],
@@ -48,7 +48,7 @@ describe('Setup step 2 problems', () => {
       ...ok,
       kind: 'mic',
       recentStrumPeaksDb: [-50, -48, -49],
-      quietestFloorDb: -60,
+      settledFloorDb: -60,
     });
     expect(p.map((x) => x.id)).toEqual(['quiet']);
     expect(p[0]!.text).not.toContain('USB');
@@ -56,9 +56,9 @@ describe('Setup step 2 problems', () => {
 
   it('flags clipping, room noise, reverb and speech processing', () => {
     expect(ids({ ...ok, recentlyClipped: true })).toEqual(['clipping']);
-    expect(ids({ ...ok, quietestFloorDb: -50 })).toEqual(['noise']);
-    expect(ids({ ...ok, kind: 'mic', quietestFloorDb: -50 })).toEqual([]);
-    expect(ids({ ...ok, kind: 'mic', quietestFloorDb: -40 })).toEqual(['noise']);
+    expect(ids({ ...ok, settledFloorDb: -50 })).toEqual(['noise']);
+    expect(ids({ ...ok, kind: 'mic', settledFloorDb: -50 })).toEqual([]);
+    expect(ids({ ...ok, kind: 'mic', settledFloorDb: -40 })).toEqual(['noise']);
     const reverb = findProblems({ ...ok, reverb: 'heavy' });
     expect(reverb[0]).toMatchObject({ id: 'reverb', title: 'Your amp preset has reverb' });
     const proc = findProblems({ ...ok, processingOn: ['echo cancellation'] });

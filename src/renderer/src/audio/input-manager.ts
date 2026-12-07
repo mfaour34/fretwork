@@ -24,8 +24,12 @@ export interface LiveLevel {
   heldDb: number;
   /** Running noise floor, dBFS. */
   floorDb: number;
-  /** The lowest floor since the input opened (after the first 4 s), dBFS. */
-  quietestFloorDb: number | null;
+  /**
+   * The noise floor once it has had time to settle (4 s after opening), dBFS; null before.
+   * The floor itself no longer climbs while strings ring (dsp/level.ts), so the current
+   * value is used: a latched minimum kept an early, not-yet-learned -98 dB for good.
+   */
+  settledFloorDb: number | null;
   /** Something well above the floor in the last half second. */
   hearing: boolean;
   /** Clipped samples in the last 3 seconds. */
@@ -36,7 +40,7 @@ export const SILENT_LEVEL: LiveLevel = {
   peakDb: -Infinity,
   heldDb: -Infinity,
   floorDb: NaN,
-  quietestFloorDb: null,
+  settledFloorDb: null,
   hearing: false,
   clipping: false,
 };
@@ -395,15 +399,12 @@ export class InputManager {
         const heldDb = hold.shownDb;
         // The floor starts at -100 dB and takes a few seconds to learn the input.
         const settled = now - this.openedAt > 4000;
-        const quietest =
-          settled && Number.isFinite(e.floorDb)
-            ? Math.min(level.quietestFloorDb ?? Infinity, e.floorDb)
-            : level.quietestFloorDb;
+        const settledFloor = settled && Number.isFinite(e.floorDb) ? e.floorDb : null;
         level = {
           peakDb: e.peakDb,
           heldDb,
           floorDb: e.floorDb,
-          quietestFloorDb: quietest,
+          settledFloorDb: settledFloor,
           hearing: now < this.hearingUntil,
           clipping: now < this.clipUntil,
         };

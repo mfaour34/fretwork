@@ -39,6 +39,42 @@ const MATCH_TOLERANCE_S = 0.12;
 const TYPICAL_LAG_S = 0.1;
 
 /** The single delay that lines up the most sounds with clicks[from...] (s), or null. */
+/** How many of the target clicks have a sound within LAG_TOLERANCE_S of click + lag. */
+function lagCount(times: readonly number[], targets: readonly number[], lag: number): number {
+  let count = 0;
+  for (const c of targets) {
+    if (times.some((t) => Math.abs(t - c - lag) <= LAG_TOLERANCE_S)) count++;
+  }
+  return count;
+}
+
+/**
+ * True when the lag one beat earlier or later lines up as many sounds as the best one, so
+ * which click each pluck belongs to can't be told: a delay of most of a beat with the last
+ * pluck missing, or with plucks during the count-in. Better to ask again than to save a
+ * delay that is a whole beat out.
+ */
+export function lagIsAmbiguous(
+  times: readonly number[],
+  clicks: readonly number[],
+  { from = 0 }: { from?: number } = {},
+): boolean {
+  const lag = bestLag(times, clicks, { from });
+  if (lag === null || clicks.length < 2) return false;
+  const targets = clicks.slice(from);
+  const best = lagCount(times, targets, lag);
+  const beat = clicks[1]! - clicks[0]!;
+  for (const other of [lag - beat, lag + beat]) {
+    if (other < LAG_MIN_S - LAG_TOLERANCE_S || other > LAG_MAX_S + LAG_TOLERANCE_S) continue;
+    let most = 0;
+    for (let d = -LAG_TOLERANCE_S; d <= LAG_TOLERANCE_S; d += 0.005) {
+      most = Math.max(most, lagCount(times, targets, other + d));
+    }
+    if (most >= best) return true;
+  }
+  return false;
+}
+
 export function bestLag(
   times: readonly number[],
   clicks: readonly number[],
@@ -49,10 +85,7 @@ export function bestLag(
   let bestCount = 0;
   for (let ms = Math.round(LAG_MIN_S * 1000); ms <= LAG_MAX_S * 1000; ms++) {
     const lag = ms / 1000;
-    let count = 0;
-    for (const c of targets) {
-      if (times.some((t) => Math.abs(t - c - lag) <= LAG_TOLERANCE_S)) count++;
-    }
+    const count = lagCount(times, targets, lag);
     const better =
       count > bestCount ||
       (count === bestCount &&
@@ -129,8 +162,9 @@ export type CalibrationOutcome =
   | {
       ok: false;
       /** too-few: under MIN_MATCHED clicks matched; uneven: too much spread;
-       * too-late / too-early: the delay is outside LATENCY_RANGE_MS. */
-      reason: 'too-few' | 'uneven' | 'too-late' | 'too-early';
+       * too-late / too-early: the delay is outside LATENCY_RANGE_MS; unclear: which click
+       * each pluck belongs to can't be told (lagIsAmbiguous). */
+      reason: 'too-few' | 'uneven' | 'too-late' | 'too-early' | 'unclear';
       matched: number;
       jitterMs: number | null;
       latencyMs: number | null;
@@ -172,7 +206,9 @@ export function calibrate(
   const matchedClicks = matches.map((m) => m.k - countIn);
   const latencyMs = keptMs.length ? mean(keptMs) : null;
   const jitterMs = kept.length >= 2 ? sd(keptMs) : null;
-  const fail = (reason: 'too-few' | 'uneven' | 'too-late' | 'too-early'): CalibrationOutcome => ({
+  const fail = (
+    reason: 'too-few' | 'uneven' | 'too-late' | 'too-early' | 'unclear',
+  ): CalibrationOutcome => ({
     ok: false,
     reason,
     matched: kept.length,
@@ -181,6 +217,7 @@ export function calibrate(
     matchedClicks,
   });
   if (kept.length < minMatched || latencyMs === null || jitterMs === null) return fail('too-few');
+  if (lagIsAmbiguous(times, clicks, { from: countIn })) return fail('unclear');
   if (latencyMs > LATENCY_RANGE_MS.max) return fail('too-late');
   if (latencyMs < LATENCY_RANGE_MS.min) return fail('too-early');
   if (jitterMs > maxJitterMs) return fail('uneven');
@@ -204,6 +241,8 @@ export function retryMessage(outcome: CalibrationOutcome, { loopback = false } =
       return `The sound took a long time to come back (about ${Math.round(outcome.latencyMs ?? 0)} ms). Bluetooth headphones often do this: try wired headphones or the computer's speakers, then try again.`;
     case 'too-early':
       return 'The plucks came well before the clicks. Wait for each click, then pluck, and try again.';
+    case 'unclear':
+      return "We couldn't tell which click each pluck went with. Try again: one firm pluck on each of the last eight clicks, and none during the first four.";
     case 'uneven':
       return 'Your plucks were a little uneven. Try again and keep them steady, it doesn’t need to be perfect.';
   }

@@ -100,7 +100,7 @@ export class Detector {
     this.transients = new TransientDetector(this.sampleRate);
     this.pitch = new PitchTracker(this.sampleRate, this.clarityGate);
     this.tails = new StopTailDetector((HOP / this.sampleRate) * 1000);
-    this.floor = new NoiseFloor(10 * hopsPerSecond, 0.05, 8);
+    this.floor = new NoiseFloor(hopsPerSecond, 10, 0.05, 8);
     this.hopFill = 0;
     this.ringFill = 0;
     this.nextFrame = null;
@@ -144,6 +144,7 @@ export class Detector {
     }
     // Opened while strings ring: the first levels are the guitar, not the room.
     if (this.onsets.openedOnSound) this.floor.markSoundAtStart();
+    this.floor.setBackgroundLike(this.onsets.backgroundLike);
     let i = 0;
     while (i < x.length) {
       const n = Math.min(HOP - this.hopFill, x.length - i);

@@ -92,6 +92,10 @@ const HF_FRAMES = 376;
 const TONAL_CREST_DB = 30;
 /** The start is judged over this long (s), just before the noise floor's first estimate. */
 const START_S = 0.24;
+/** Frames of crest kept (about a quarter second). */
+const CREST_FRAMES = 48;
+/** Normalised autocorrelation at the mains period (20 or 16.7 ms) above this is a hum. */
+const HUM_CORRELATION = 0.95;
 
 export class OnsetDetector {
   private readonly sampleRate: number;
@@ -103,7 +107,7 @@ export class OnsetDetector {
   private readonly ring = new Float32Array(RING);
   private readonly power = new Float64Array(ENV_RING);
   /** 20th percentile of the 1 ms levels over the last 5 s while nobody plays (level.ts). */
-  private readonly floor = new NoiseFloor(5000, 0.2, 100);
+  private readonly floor = new NoiseFloor(1000, 5, 0.2, 100);
   private readonly fft = new Fft(FFT_SIZE);
   private readonly window = new Float64Array(FFT_SIZE);
   private readonly loBin: number;
@@ -128,7 +132,9 @@ export class OnsetDetector {
   private readonly hf = new Float64Array(HF_FRAMES);
   private hfNoise = 0;
   private readonly hfLo: number;
-  private readonly startCrests: number[] = [];
+  /** Spectral crest of recent frames (dB). */
+  private readonly crests = new Float64Array(CREST_FRAMES);
+  private background = false;
   private startJudged = false;
   private tonalStart = false;
 
@@ -188,6 +194,7 @@ export class OnsetDetector {
       if (this.written >= FFT_SIZE && this.written % FLUX_HOP === 0) {
         this.spectrumFrame();
         if (!this.startJudged && this.written >= START_S * this.sampleRate) this.judgeStart();
+        if (this.frames % CREST_FRAMES === 0) this.judgeBackground();
         while (this.nextCandidate + ahead < this.frames) {
           const onset = this.evaluate(this.nextCandidate++);
           if (onset) out.push(onset);
@@ -235,10 +242,11 @@ export class OnsetDetector {
         }
       }
     }
-    if (!this.startJudged) {
+    {
       const band = Array.from(mag.subarray(this.loBin, this.hiBin + 1)).sort((a, b) => a - b);
       const med = band[band.length >> 1]!;
-      this.startCrests.push(20 * Math.log10((band[band.length - 1]! + 1e-20) / (med + 1e-20)));
+      this.crests[n % CREST_FRAMES] =
+        20 * Math.log10((band[band.length - 1]! + 1e-20) / (med + 1e-20));
     }
     let hfSum = 0;
     for (let k = this.hfLo; k <= this.hiBin; k++) hfSum += mag[k]!;
@@ -261,13 +269,57 @@ export class OnsetDetector {
    */
   private judgeStart(): void {
     this.startJudged = true;
-    const crests = [...this.startCrests].sort((a, b) => a - b);
-    const crest = crests[crests.length >> 1] ?? 0;
+    const crest = this.recentCrest();
     this.onStart?.(crest);
-    if (crest > TONAL_CREST_DB) {
+    // Tonal, but a mains hum is the room, not the guitar.
+    if (crest > TONAL_CREST_DB && !this.isHum()) {
       this.tonalStart = true;
       this.floor.markSoundAtStart();
     }
+  }
+
+  private recentCrest(): number {
+    const n = Math.min(this.frames, CREST_FRAMES);
+    if (!n) return 0;
+    return percentile(this.crests.subarray(0, n), 0.5);
+  }
+
+  /**
+   * A mains hum: the waveform repeats every 20 ms (50 Hz family) or 16.7 ms (60 Hz).
+   * A guitar note near a hum harmonic (G2, D3, B3) does not repeat exactly at that period.
+   */
+  private isHum(): boolean {
+    const n = 4096;
+    if (this.written < n + this.sampleRate / 50) return false;
+    for (const mains of [50, 60]) {
+      const lag = Math.round(this.sampleRate / mains);
+      let xy = 0;
+      let xx = 0;
+      let yy = 0;
+      for (let i = this.written - n; i < this.written; i++) {
+        const a = this.sample(i);
+        const b = this.sample(i - lag);
+        xy += a * b;
+        xx += a * a;
+        yy += b * b;
+      }
+      if (xy / Math.sqrt(xx * yy + 1e-30) >= HUM_CORRELATION) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Does the sound now seem to be the room rather than the guitar? No strong partials (hiss,
+   * a fan), or a mains hum. The noise floor may then learn a steady level at once.
+   */
+  private judgeBackground(): void {
+    this.background = this.recentCrest() <= TONAL_CREST_DB || this.isHum();
+    this.floor.setBackgroundLike(this.background);
+  }
+
+  /** The sound now seems to be the room (hiss, a fan, a hum), not the guitar. */
+  get backgroundLike(): boolean {
+    return this.background;
   }
 
   /** True if frame c is a clear peak of the flux: the adaptive threshold. */
