@@ -40,6 +40,17 @@ export interface ChordProgressDoc extends Versioned {
   chords: ChordProgress[];
   /** One-minute changes per pair. Missing in files written before M3. */
   pairs?: PairProgress[];
+  /** Songs played (written from M4 on): today's plan rotates past them. */
+  songs?: SongPlay[];
+}
+
+/** A song the player has played. */
+export interface SongPlay {
+  id: string;
+  /** ISO time. */
+  lastPlayedAt: string;
+  /** Played to the end. */
+  completed?: boolean;
 }
 
 /** Documents shared by both players on this PC. */

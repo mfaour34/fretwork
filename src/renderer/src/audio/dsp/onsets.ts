@@ -27,6 +27,7 @@
 // 160 ms after the attack, once the sustain check has seen enough.
 
 import { Fft } from './fft';
+import { mainsHum } from './hum';
 import { NoiseFloor } from './level';
 import { percentile, toDb } from './stats';
 
@@ -94,8 +95,6 @@ const TONAL_CREST_DB = 30;
 const START_S = 0.24;
 /** Frames of crest kept (about a quarter second). */
 const CREST_FRAMES = 48;
-/** Normalised autocorrelation at the mains period (20 or 16.7 ms) above this is a hum. */
-const HUM_CORRELATION = 0.95;
 
 export class OnsetDetector {
   private readonly sampleRate: number;
@@ -137,6 +136,7 @@ export class OnsetDetector {
   private background = false;
   private startJudged = false;
   private tonalStart = false;
+  private humNoted = false;
 
   constructor(
     sampleRate: number,
@@ -164,6 +164,14 @@ export class OnsetDetector {
   /** The noise floor of the 1 ms levels (dBFS, at least -100). */
   get floorDb(): number {
     return this.floor.db;
+  }
+
+  /**
+   * A mains hum was found on the raw input (the Detector's HumWatch): what this detector
+   * hears is then the input with the hum cancelled, which no longer looks like a hum.
+   */
+  noteHum(): void {
+    this.humNoted = true;
   }
 
   /** The input opened on a tonal sound: strings already ringing (or a hum). */
@@ -290,22 +298,9 @@ export class OnsetDetector {
    */
   private isHum(): boolean {
     const n = 4096;
-    if (this.written < n + this.sampleRate / 50) return false;
-    for (const mains of [50, 60]) {
-      const lag = Math.round(this.sampleRate / mains);
-      let xy = 0;
-      let xx = 0;
-      let yy = 0;
-      for (let i = this.written - n; i < this.written; i++) {
-        const a = this.sample(i);
-        const b = this.sample(i - lag);
-        xy += a * b;
-        xx += a * a;
-        yy += b * b;
-      }
-      if (xy / Math.sqrt(xx * yy + 1e-30) >= HUM_CORRELATION) return true;
-    }
-    return false;
+    if (this.written < n + this.sampleRate / 50 + 64) return false;
+    if (this.humNoted) return true;
+    return mainsHum((i) => this.sample(i), this.written - 1, n, this.sampleRate) !== null;
   }
 
   /**

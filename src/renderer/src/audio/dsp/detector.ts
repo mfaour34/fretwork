@@ -8,6 +8,7 @@ import { FRAME_SIZE, type PitchReading, PitchTracker } from './pitch';
 import { type StopTail, StopTailDetector } from './stop-tail';
 import { TransientDetector } from './transients';
 import { HumComb, HumWatch } from './hum';
+import { BackgroundModel } from './background';
 import { type ChordTarget, ChordTracker, type StrumResult } from './chord-tracker';
 
 /** Analysis hop: 512 samples (plan 2: 2048-sample frames, hop 512). */
@@ -83,6 +84,7 @@ export class Detector {
   private chordTarget: ChordTargetOptions | null = null;
   private chords: ChordTracker | null = null;
   private hum!: HumWatch;
+  private background!: BackgroundModel;
   private humComb: { hz: number; comb: HumComb } | null = null;
   private readonly hop = new Float32Array(HOP);
   private hopFill = 0;
@@ -113,6 +115,7 @@ export class Detector {
 
   private reset(): void {
     this.hum = new HumWatch(this.sampleRate);
+    this.background = new BackgroundModel(this.sampleRate);
     this.humComb = null;
     const hopsPerSecond = this.sampleRate / HOP;
     this.onsets = new OnsetDetector(this.sampleRate, { profile: this.onsetProfile });
@@ -120,9 +123,7 @@ export class Detector {
     this.pitch = new PitchTracker(this.sampleRate, this.clarityGate);
     this.tails = new StopTailDetector((HOP / this.sampleRate) * 1000);
     this.floor = new NoiseFloor(hopsPerSecond, 10, 0.05, 8);
-    this.chords = this.chordTarget
-      ? new ChordTracker(this.sampleRate, this.chordTarget, this.chordTarget.kind)
-      : null;
+    this.chords = this.chordTarget ? this.newTracker(this.chordTarget) : null;
     this.hopFill = 0;
     this.ringFill = 0;
     this.nextFrame = null;
@@ -137,7 +138,18 @@ export class Detector {
     this.chordTarget = target;
     if (!target) this.chords = null;
     else if (this.chords && !kindChanged) this.chords.setTarget(target);
-    else this.chords = new ChordTracker(this.sampleRate, target, target.kind);
+    else this.chords = this.newTracker(target);
+  }
+
+  private newTracker(target: ChordTargetOptions): ChordTracker {
+    const t = new ChordTracker(this.sampleRate, target, target.kind);
+    t.setBackground(this.background);
+    return t;
+  }
+
+  /** Background frames learned so far (tests). */
+  get backgroundFrames(): number {
+    return this.background.learned;
   }
 
   /** The running noise floor (hop RMS, dBFS); -100 until it has learned something. */
@@ -172,11 +184,13 @@ export class Detector {
   private feed(x: Float32Array, startFrame: number, events: DetectorEvent[]): void {
     if (this.nextFrame === null) this.nextFrame = startFrame;
     this.chords?.pushSamples(x, startFrame);
+    this.background.push(x, startFrame);
     // A mains hum is cancelled before onset detection, so plucks just above a loud hum are
     // still found (M2 carry-forward); the chord tracker masks its harmonics.
     this.hum.push(x);
     const humHz = this.hum.hz;
     this.chords?.setHum(humHz);
+    if (humHz) this.onsets.noteHum();
     if (humHz && this.humComb?.hz !== humHz) {
       this.humComb = { hz: humHz, comb: new HumComb(Math.round(this.sampleRate / humHz)) };
     }
@@ -186,6 +200,7 @@ export class Detector {
     for (const onset of this.onsets.push(onsetInput, startFrame)) {
       events.push({ type: 'onset', ...onset });
       this.chords?.onset(onset.frame);
+      this.background.onset(onset.frame);
       this.floor.noteAttack(onset.frame / this.sampleRate);
     }
     // Opened while strings ring: the first levels are the guitar, not the room.
@@ -210,6 +225,7 @@ export class Detector {
     this.floor.push(level.rmsDb, hopFrame / this.sampleRate);
     const floorDb = this.floor.db;
     this.chords?.setFloor(floorDb);
+    this.background.setFloor(floorDb);
 
     // Keep the last 2048 samples for pitch.
     this.frameRing.copyWithin(0, HOP);

@@ -119,6 +119,15 @@ const BURIED_BELOW_REF_DB = 35;
 /** Extra string: an open string's own partial this close to the loudest, and above noise. */
 const EXTRA_BELOW_REF_DB = 30;
 const EXTRA_ABOVE_NOISE_DB = 15;
+/**
+ * An unplayed string whose other partials are all explained by other notes is named only on
+ * its fundamental, or on an octave at most this far under the chord (dB; validation round 2:
+ * a weak "octave" on the flank of a played string's partial named the low E).
+ */
+const STRONG_OCTAVE_BELOW_REF_DB = 20;
+/** A peak this far off (cents) towards a partial this much stronger (dB) is its flank. */
+const FLANK_CENTS = 20;
+const FLANK_DB = 6;
 /** "Sounds like": the other chord's own note must be this close to the loudest partial. */
 const CANDIDATE_BELOW_REF_DB = 24;
 /** Halves shorter than this are too coarse to judge on their own (fast strumming). */
@@ -513,6 +522,12 @@ interface Thresholds {
   belowRef?: number;
   /** ...and this far over the noise at that frequency (dB). */
   aboveNoise?: number;
+  /**
+   * A peak pulled towards a much stronger partial within a semitone is that partial's
+   * shoulder (beating strings spread it), not a note of its own (round 2: E3 "heard" 36
+   * cents sharp, on the flank of a Bb5's F3, named the low E).
+   */
+  flank?: boolean;
 }
 
 /**
@@ -529,6 +544,7 @@ function evaluateNote(
     belowRef = HEARD_BELOW_REF_DB,
     aboveNoise = HEARD_ABOVE_NOISE_DB,
     maxOrder = 3,
+    flank = false,
   }: Thresholds = {},
 ): NoteEvidence {
   const own = partialsOf(midi, others, humHz).filter((p) => p.own && p.order <= maxOrder);
@@ -547,7 +563,11 @@ function evaluateNote(
   for (const p of own) {
     const noise = spec.noiseAt(p.hz);
     const clear = (db: number) => db >= noise + aboveNoise && db >= refDb - belowRef;
-    const near = spec.peakNear(p.hz, TOLERANCE_CENTS);
+    let near = spec.peakNear(p.hz, TOLERANCE_CENTS);
+    if (flank && near.peak && Math.abs(near.cents) > FLANK_CENTS) {
+      const towards = spec.peakNear(p.hz * 2 ** ((Math.sign(near.cents) * 100) / 1200), 60);
+      if (towards.peak && towards.db >= near.db + FLANK_DB) near = { ...near, peak: false };
+    }
     bestAny = Math.max(bestAny, near.db);
     if (!buried(p.hz)) judgeable++;
     if (near.peak) {
@@ -723,32 +743,55 @@ export function analyseChord(
   // Unplayed strings first, thickest first: a ringing thick string's harmonics land on
   // thinner open strings' notes (the low E's 3rd and 4th harmonics are the B and high E),
   // so each string found ringing joins the notes that explain energy for the next ones.
-  const extraOpts = { belowRef: EXTRA_BELOW_REF_DB, aboveNoise: EXTRA_ABOVE_NOISE_DB };
+  const extraOpts = { belowRef: EXTRA_BELOW_REF_DB, aboveNoise: EXTRA_ABOVE_NOISE_DB, flank: true };
   const extraLevel: (number | null)[] = [null, null, null, null, null, null];
   const unplayed = [0, 1, 2, 3, 4, 5].filter((s) => midi[s] === null || midi[s] === undefined);
-  // Pass 1: every unplayed string with energy at a partial of its own.
+  // Pass 1: every unplayed string with energy at a partial of its own. A partial that a note
+  // of a chord it might sound like also explains (validation round 2: C major 7's open B is
+  // the low E's 3rd harmonic) doesn't count: then the string needs its fundamental or octave.
+  const candidateNotes = allNotes.filter((m) => !expectedNotes.includes(m));
+  // Heard on its own fundamental, or on a strong octave (within STRONG_OCTAVE_BELOW_REF_DB
+  // of the chord), apart from `others`' partials.
+  const fundamentalOrOctave = (s: number, others: readonly number[]) =>
+    evaluateNote(spec, OPEN_MIDI[s]!, others, levels, { ...extraOpts, maxOrder: 1 }).state ===
+      'heard' ||
+    evaluateNote(spec, OPEN_MIDI[s]!, others, levels, {
+      ...extraOpts,
+      maxOrder: 2,
+      belowRef: STRONG_OCTAVE_BELOW_REF_DB,
+    }).state === 'heard';
   let rang = unplayed.filter((s) => {
     const ev = evaluateNote(spec, OPEN_MIDI[s]!, expectedNotes, levels, extraOpts);
     extraLevel[s] = ev.level;
-    return ev.state === 'heard';
+    if (ev.state !== 'heard') return false;
+    if (!candidateNotes.length) return true;
+    return (
+      evaluateNote(spec, OPEN_MIDI[s]!, [...expectedNotes, ...candidateNotes], levels, extraOpts)
+        .state === 'heard' || fundamentalOrOctave(s, expectedNotes)
+    );
   });
   // Pass 2: with two or more, their harmonics may be each other's (a ringing B string is the
   // low E's 3rd harmonic): each must then be heard on its own fundamental or octave, apart
   // from the others' partials.
   if (rang.length > 1) {
-    const sure = rang.filter(
-      (s) =>
-        evaluateNote(
-          spec,
-          OPEN_MIDI[s]!,
-          [...expectedNotes, ...rang.filter((t) => t !== s).map((t) => OPEN_MIDI[t]!)],
-          levels,
-          { ...extraOpts, maxOrder: 2 },
-        ).state === 'heard',
+    const sure = rang.filter((s) =>
+      fundamentalOrOctave(s, [
+        ...expectedNotes,
+        ...rang.filter((t) => t !== s).map((t) => OPEN_MIDI[t]!),
+      ]),
     );
-    rang = sure.length
-      ? sure
-      : [rang.reduce((a, b) => ((extraLevel[b] ?? -99) > (extraLevel[a] ?? -99) ? b : a))];
+    if (sure.length) rang = sure;
+    else {
+      // None stands apart: the one whose own fundamental sounds rang (an open B ringing is
+      // the B, not the low E whose 3rd harmonic it matches; validation round 2).
+      const withFundamental = rang.filter(
+        (s) =>
+          evaluateNote(spec, OPEN_MIDI[s]!, [], levels, { ...extraOpts, maxOrder: 1 }).state ===
+          'heard',
+      );
+      const pool = withFundamental.length ? withFundamental : rang;
+      rang = [pool.reduce((a, b) => ((extraLevel[b] ?? -99) > (extraLevel[a] ?? -99) ? b : a))];
+    }
   }
   // Distortion makes partials everywhere: an extra string can't be told apart.
   if (driven) rang = [];

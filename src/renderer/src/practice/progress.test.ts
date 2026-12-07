@@ -12,6 +12,7 @@ import {
   pathStates,
   recordOneMinute,
   recordSession,
+  songOfTheDay,
   todaysPlan,
 } from './progress';
 import { OPEN_PATH, POWER_PATH } from '../music/chords';
@@ -195,5 +196,44 @@ describe("today's plan", () => {
     const plan = todaysPlan(doc);
     expect(plan.song!.unlocked).toBe(true);
     expect(plan.song!.song.chords.every((c) => ['A', 'D', 'E'].includes(c))).toBe(true);
+  });
+
+  it('a different song on different days, never one played lately or completed (validation round 2)', () => {
+    // A, D and E mastered: feelin-alright, three-little-birds, wild-thing, hound-dog.
+    let doc = withPair(emptyProgress(), 'A', 'D', 60);
+    doc = withPair(doc, 'D', 'E', 60);
+    const days = [0, 1, 2, 3].map((d) => new Date(NOW.getTime() + d * 86_400_000));
+    const picks = new Set(days.map((d) => todaysPlan(doc, d).song!.song.id));
+    expect(picks.size).toBeGreaterThan(1);
+    const first = todaysPlan(doc, NOW).song!.song.id;
+    const played: ChordProgressDoc = {
+      ...doc,
+      songs: [{ id: first, lastPlayedAt: new Date(NOW.getTime() - 86_400_000).toISOString() }],
+    };
+    expect(todaysPlan(played, NOW).song!.song.id).not.toBe(first);
+    const completed: ChordProgressDoc = {
+      ...doc,
+      songs: [{ id: first, lastPlayedAt: '2026-01-01T10:00:00Z', completed: true }],
+    };
+    for (const d of days) expect(todaysPlan(completed, d).song!.song.id).not.toBe(first);
+  });
+
+  it('prefers songs with the chords practised today', () => {
+    let doc = withPair(emptyProgress(), 'A', 'D', 60);
+    doc = withPair(doc, 'D', 'E', 60);
+    doc = withPair(doc, 'E', 'Em', 60);
+    // Only Louie Louie uses Em; practising Em today makes it the song.
+    doc = recordSession(doc, { counts: { Em: { strums: 10, clean: 8 } }, changes: {} }, NOW);
+    doc = {
+      ...doc,
+      chords: doc.chords.map((c) =>
+        c.name === 'Em' ? c : { ...c, lastPracticedAt: '2026-12-01T10:00:00Z' },
+      ),
+    };
+    for (const d of [0, 1, 2]) {
+      expect(songOfTheDay(doc, [], new Date(NOW.getTime() + d * 3_600_000))!.song.id).toBe(
+        'louie-louie',
+      );
+    }
   });
 });

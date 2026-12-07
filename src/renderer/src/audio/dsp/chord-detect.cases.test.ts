@@ -28,9 +28,15 @@ import {
   emptyTally,
   faultByDesign,
   matchStrums,
+  synthTake,
 } from '../../../../test-utils/chord-harness';
 import { HEADER, SR, TARGET, row, tallyOf } from '../../../../test-utils/chord-suite';
-import { type StrumSpec, asInput, renderStrums } from '../../../../test-utils/guitar-synth';
+import {
+  type StrumSpec,
+  type SynthVariant,
+  asInput,
+  renderStrums,
+} from '../../../../test-utils/guitar-synth';
 import { readWav } from '../../../../test-utils/wav';
 import { CHORDS, type ChordName, isChordName } from '../../music/chords';
 
@@ -183,6 +189,86 @@ describe('detection: changes within a set', () => {
     expect(matched.filter((r) => r?.verdict === 'clean')).toHaveLength(0);
     expect(matched.filter((r) => r?.soundsLike === played).length).toBeGreaterThanOrEqual(3);
   });
+});
+
+describe('detection: an unplayed string is named on its own evidence (validation round 2)', () => {
+  const families: (SynthVariant | 'additive')[] = ['even', 'rough', 'additive'];
+  const label = (
+    r: { verdict: string; faultString: number | null; soundsLike: string | null } | null,
+  ) =>
+    !r
+      ? 'none'
+      : r.verdict === 'sounds-like'
+        ? `like ${r.soundsLike}`
+        : `${r.verdict} s${r.faultString}`;
+
+  it.each(families)(
+    'C major 7 played while C is expected: never "extra string" (%s)',
+    (variant) => {
+      const out: string[] = [];
+      for (const input of ['amp', 'mic'] as Input[]) {
+        for (const seed of [1, 2]) {
+          const { x, times } = synthTake(
+            { chord: 'C', fault: 'wrong', playedName: 'C major 7' },
+            input,
+            { strums: 4, seed, variant },
+          );
+          const m = matchStrums(
+            detectStrums(x, SR, 'C', input === 'mic' ? 'mic' : 'usb-amp'),
+            times,
+            SR,
+          );
+          out.push(...m.map((r) => `${input} ${label(r)}`));
+        }
+      }
+      expect(
+        out.filter((o) => o.includes('extra')),
+        out.join(', '),
+      ).toEqual([]);
+      // Nor "not heard"; on the amp, where the low E's missing fundamental shows, it is often
+      // named (the rest is clean or unsure: the two chords differ on one string).
+      expect(
+        out.filter((o) => o.includes('not-heard')),
+        out.join(', '),
+      ).toEqual([]);
+      const amp = out.filter((o) => o.startsWith('amp'));
+      expect(
+        amp.filter((o) => o.endsWith('like C major 7')).length,
+        out.join(', '),
+      ).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  it.each(families)(
+    'Bb5 and Db5 with the open B ringing: the B string, never the low E (%s)',
+    (variant) => {
+      const out: string[] = [];
+      let right = 0;
+      let total = 0;
+      for (const chord of ['Bb5', 'Db5'] as ChordName[]) {
+        for (const input of ['amp', 'mic'] as Input[]) {
+          const { x, times } = synthTake({ chord, fault: 'extra', string: 4 }, input, {
+            strums: 4,
+            seed: 3,
+            variant,
+          });
+          const m = matchStrums(
+            detectStrums(x, SR, chord, input === 'mic' ? 'mic' : 'usb-amp'),
+            times,
+            SR,
+          );
+          right += m.filter((r) => r?.verdict === 'extra' && r.faultString === 4).length;
+          total += m.length;
+          out.push(...m.map((r) => `${chord} ${input} ${label(r)}`));
+        }
+      }
+      expect(
+        out.filter((o) => o.endsWith('extra s0')),
+        out.join(', '),
+      ).toEqual([]);
+      expect(right / total, out.join(', ')).toBeGreaterThanOrEqual(0.75);
+    },
+  );
 });
 
 // ---------------------------------------------------------------- real recordings

@@ -16,6 +16,12 @@ import {
   renderStrums,
   rng,
 } from './guitar-synth';
+import {
+  type Hit,
+  type Tone,
+  chain as additiveChain,
+  render as renderAdditive,
+} from './additive-synth';
 
 export type Fault = 'clean' | 'missing' | 'extra' | 'wrong';
 
@@ -44,11 +50,18 @@ export function detectStrums(
   chord: ChordName,
   kind: 'usb-amp' | 'mic',
   set: readonly ChordName[] = [],
+  /** The drill opens (the target is set) this long after the input (s). */
+  { targetAtS = 0 }: { targetAtS?: number } = {},
 ): StrumResult[] {
   const detector = new Detector({ sampleRate, levelEveryHops: 8 });
-  detector.setChordTarget({ ...targetFor(chord, set), kind });
+  const target = { ...targetFor(chord, set), kind };
+  let targetSet = false;
   const out: StrumResult[] = [];
   for (let s = 0; s < x.length; s += 128) {
+    if (!targetSet && s >= targetAtS * sampleRate) {
+      detector.setChordTarget(target);
+      targetSet = true;
+    }
     for (const e of detector.push(x.subarray(s, Math.min(x.length, s + 128)), s)) {
       if (e.type === 'strum') out.push(e.strum);
     }
@@ -90,7 +103,8 @@ export interface SynthOptions {
   spreadMs?: [number, number];
   pick?: boolean;
   detuneCents?: number;
-  variant?: SynthVariant;
+  /** Synth family: our Karplus-Strong ('even', 'rough') or the additive one (round 2). */
+  variant?: SynthVariant | 'additive';
   /** Hum and room noise (guitar-synth.ts InputOptions). */
   noise?: Omit<InputOptions, 'seed'>;
   /** Strum direction for strum k (default: every third strum is up). */
@@ -156,8 +170,95 @@ export function synthTake(
     times.push(t);
     t += gapS + (random() * 2 - 1) * 0.2;
   }
-  const dry = renderStrums(t + 0.8, sr, specs, variant);
-  return { x: asInput(dry, sr, input, { seed, ...noise }), times };
+  return { x: renderSpecs(specs, t + 0.8, input, variant, noise, seed, sr), times };
+}
+
+/** One strum of a sequence: when, and what is played. */
+export interface SequenceStrum {
+  atS: number;
+  label: TakeLabel;
+  direction?: 'up' | 'down';
+}
+
+/**
+ * A take of any sequence of strums (validation round 2: a strum right as the drill opens,
+ * then strums with a muted string; a chord change).
+ */
+export function synthSequence(
+  strums: readonly SequenceStrum[],
+  input: InputKind,
+  {
+    seed = 1,
+    spreadMs = [8, 20],
+    pick = true,
+    detuneCents = 8,
+    variant = 'even',
+    noise = {},
+    tailS = 1.5,
+  }: Omit<SynthOptions, 'strums' | 'gapS' | 'direction'> & { tailS?: number } = {},
+  sr = 48000,
+): Float32Array {
+  const random = rng(seed * 104729 + strums.length);
+  const specs: StrumSpec[] = strums.map((st, k) => {
+    const { frets, muted } = takeShape(st.label);
+    return {
+      atS: st.atS,
+      frets,
+      muted,
+      direction: st.direction ?? (k % 2 ? 'up' : 'down'),
+      spreadMs: spreadMs[0] + random() * (spreadMs[1] - spreadMs[0]),
+      amplitude: 0.05 * 10 ** (((random() * 2 - 1) * 3) / 20),
+      pick,
+      detuneCents: [0, 1, 2, 3, 4, 5].map(() => (random() * 2 - 1) * detuneCents),
+      seed: seed * 100 + k,
+    };
+  });
+  const end = Math.max(...strums.map((st) => st.atS)) + tailS;
+  return renderSpecs(specs, end, input, variant, noise, seed, sr);
+}
+
+function renderSpecs(
+  specs: readonly StrumSpec[],
+  durationS: number,
+  input: InputKind,
+  variant: SynthVariant | 'additive',
+  noise: Omit<InputOptions, 'seed'>,
+  seed: number,
+  sr: number,
+): Float32Array {
+  if (variant === 'additive') {
+    // The amp is a strat through USB, the mic an acoustic guitar in a room.
+    const tone: Tone = input === 'mic' ? 'acoustic' : input === 'driven' ? 'humbucker' : 'strat';
+    const hits: Hit[] = specs.map((sp) => ({
+      at: sp.atS,
+      frets: [...sp.frets],
+      muted: sp.muted ? [...sp.muted] : undefined,
+      spreadMs: sp.spreadMs,
+      up: sp.direction === 'up',
+      amp: 0.2 * ((sp.amplitude ?? 0.05) / 0.05),
+      cents: sp.detuneCents ? [...sp.detuneCents] : undefined,
+      scatterDb: 2.5,
+    }));
+    const peakDb = tone === 'acoustic' ? -20 : -14;
+    const dryA = renderAdditive(durationS, sr, hits, seed, tone);
+    const x = additiveChain(dryA, sr, {
+      tone,
+      peakDb,
+      noiseDb:
+        noise.pinkBelowPeakDb !== undefined
+          ? peakDb - noise.pinkBelowPeakDb
+          : tone === 'acoustic'
+            ? -66
+            : -86,
+      humDb: noise.humBelowPeakDb !== undefined ? peakDb - noise.humBelowPeakDb : undefined,
+      humHz: noise.humHz,
+      pink: tone === 'acoustic' || noise.pinkBelowPeakDb !== undefined,
+      seed,
+    });
+    return x;
+  }
+  const dry = renderStrums(durationS, sr, specs, variant);
+  return asInput(dry, sr, input, { seed, ...noise });
 }
 
 /** Every labelled take for one chord: clean, each played string missing, each muted string extra, each neighbour. */

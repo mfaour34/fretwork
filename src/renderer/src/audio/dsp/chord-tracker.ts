@@ -7,7 +7,11 @@
 //   two are one strum if strings were still being struck between them, or if the second
 //   onset brings energy only at the strings the first part hadn't sounded. It is judged
 //   after the second onset and timed from the first. A second onset within MERGE_S that is
-//   neither, and brings no rise in level, is dropped (it isn't a new strum either).
+//   neither, and brings no rise in level, is dropped (it isn't a new strum either). A very
+//   slow strum may chain three onsets (round 2). With a metronome the window is at most 0.6
+//   of the beat (the target's beatS).
+// - Each strum is judged against the target due at its onset: a target can say from which
+//   frame it applies (fromFrame), and strums before it still pending keep the previous one.
 // - Strums in hiss with no pick noise (M2 carry-forward d): the M2 onset detector sums
 //   rises over the whole spectrum, so in loud hiss a re-strum of a still-ringing chord gets
 //   lost. With a chord expected, the tracker also watches the energy at that chord's own
@@ -16,19 +20,21 @@
 // - Driven sound (M2 carry-forward c): distortion compresses the sound, so the M2 onset
 //   detector finds false onsets while a chord sustains. On driven sound a strum that brings
 //   no rise in level is dropped.
-// - Evidence (validation round 1): a knock, a thump or a voice is not a strum. A result
-//   needs at least half the strings that can be judged heard (or another chord's notes,
-//   for "sounds like"); otherwise nothing is reported, except a single clear, steady note of
-//   the shape, which is reported as a single pluck (for the string check).
-// - The room (validation round 1): while nobody plays, the tracker keeps the spectrum of
-//   the background (hum, a fan, room noise), so a partial is compared with the noise at its
-//   own frequency; mains hum (found by the Detector) masks its harmonics.
+// - Evidence (validation rounds 1 and 2): a knock, a thump or a voice is not a strum. A
+//   result needs two strings heard (one where only two can be judged), or another chord's
+//   notes for "sounds like". Voices are told apart first: a sound that fades much faster
+//   than strings, stops or starts again within the stretch, a clear pitch that glides while
+//   the level holds, clear pitches mostly not notes of the chord, or one held note. One
+//   steady note whose harmonics explain the sound and that dies away is a single pluck
+//   (`single`, always "unsure": only the string check uses it).
+// - The room (validation rounds 1 and 2): the Detector keeps the input's background
+//   spectrum (background.ts), so a partial is compared with the noise at its own frequency;
+//   mains hum (found by the Detector) masks its harmonics.
 // Results come out about 0.6-1 s after the strum (onsets are reported 160 ms late, and the
 // stretch must be complete).
 
 import {
   type AnalyseOptions,
-  type Background,
   type ChordAnalysis,
   type ShapeSpec,
   OPEN_MIDI,
@@ -36,7 +42,7 @@ import {
   faultDetectable,
   seriesShare,
 } from './chord-analysis';
-import { Fft } from './fft';
+import type { BackgroundModel } from './background';
 import type { PitchReading } from './pitch';
 import { median, midiToHz } from './stats';
 
@@ -44,6 +50,14 @@ export interface ChordTarget {
   expected: ShapeSpec;
   /** Chords it might sound like instead. */
   candidates: ShapeSpec[];
+  /**
+   * The capture frame this target applies from: strums before it that are still waiting to
+   * be judged are judged against the previous target (validation round 2: on the beat, a
+   * strum just before the change was judged against the next chord, or dropped).
+   */
+  fromFrame?: number;
+  /** The time between the beats the player strums on (s), when a metronome sets it. */
+  beatS?: number;
 }
 
 export interface StrumResult extends ChordAnalysis {
@@ -91,6 +105,8 @@ const ASSIST_CLEAR_S = 0.3;
 const DRIVEN_MIN_RISE_DB = 1;
 /** A normal strum has struck all its strings this long after its onset (s). */
 const STRUM_OVER_S = 0.12;
+/** One strum's onsets span at most this (s): six strings at about 110 ms each. */
+const MAX_STRUM_SPAN_S = 0.7;
 /** The stretch starts at most this long after the onset, however slow the strum (s). */
 const MAX_START_S = 0.45;
 /** A string starting: its partials' energy jumping this much between 30 ms windows (dB). */
@@ -101,26 +117,47 @@ const STRIKE_JUMP_DB = 6;
 const RESTRUM_RISE_DB = 3;
 /** At a slow strum's second onset, a string that wasn't sounding rises this much (dB)... */
 const JOIN_RISE_DB = 10;
+/** A second onset rising this much (dB, 30 ms over the 50 ms before) is a new strum. */
+const FRESH_RISE_DB = 10;
 /** ...while the strings already sounding rise less than this (dB). */
 const KEEP_RISE_DB = 4;
-/** Clear pitch readings spread wider than this (cents) are a voice, not strings. */
-const GLIDE_CENTS = 40;
-const GLIDE_READINGS = 8;
+/** Clear pitch readings within this range (cents) are one steady note. */
+const STEADY_CENTS = 12;
+/** A voice: this many clear readings moving smoothly, or... */
+const VOICE_READINGS = 6;
+/** ...this many, mostly not notes of the chord. */
+const OFF_CHORD_READINGS = 3;
+/** A plucked single note dies away at least this much across the stretch (dB). */
+const SINGLE_DECAY_DB = 1;
+/**
+ * Voices (validation round 2). Strings die away at most about 55 dB/s over a strum's first
+ * 0.4 s (all three synth families; a real strum is slower); a spoken syllable that ends in
+ * the stretch fades at 60-400 dB/s.
+ */
+const VOICE_FADE_DB_PER_S = 70;
+/** The fade is measured over stretches at least this long (s). */
+const FADE_MIN_S = 0.12;
+/** A level this far below its peak within the stretch: the sound stopped (dB). */
+const VOICE_DIP_DB = 25;
+/** A level rising this much after falling within the stretch: a new syllable (dB). */
+const VOICE_RERISE_DB = 12;
+/** A sound fading slower than this holds its level (dB/s): a hummed or sung note. */
+const HELD_DB_PER_S = 4;
+/** A steady pitch fading slower than this (dB/s) is held: strings die away faster. */
+const SUNG_DB_PER_S = 1;
+/** A glide wider than this (cents, middle 80% of the readings) is pitch-reading errors. */
+const VOICE_MAX_GLIDE_CENTS = 300;
 /** One harmonic series explaining this share of the sound is a single note, not a chord. */
 const SINGLE_SERIES_SHARE = 0.85;
 /** Over a chord still ringing, a new strum re-excites a string by this much (dB): a knock on
  * the guitar or the desk doesn't. */
 const RESTRIKE_RISE_DB = 3;
+/** ...and another string by at least this much (dB). */
+const RESTRIKE_LIFT_DB = 2;
 /** The re-excitation check applies to onsets at least this long after the previous (s). */
 const RESTRIKE_AFTER_S = 0.6;
-/** A single pluck: at least this many clear pitch readings, spread no wider (cents). */
+/** A single pluck: at least this many clear pitch readings. */
 const SINGLE_READINGS = 4;
-const SINGLE_SPREAD_CENTS = 25;
-/** The background: learned while nothing has been played for this long (s)... */
-const QUIET_AFTER_ONSET_S = 4;
-/** ...and the level is steady within this (dB). */
-const QUIET_STEADY_DB = 3;
-const BACKGROUND_SIZE = 16384;
 const RING = 1 << 18; // about 5.5 s at 48 kHz
 const ASSIST_WINDOW = 2048;
 const ASSIST_HISTORY = 160;
@@ -129,14 +166,24 @@ const ASSIST_MAX_HOPS = 140;
 interface Pending {
   frame: number;
   assisted: boolean;
-  /** Set once merging has been decided. */
+  /** Where the stretch starts from: the last onset merged into it so far. */
   from?: number;
   merged?: boolean;
+  /** Merging has been decided. */
+  mergeDone?: boolean;
 }
 
 interface AssistCandidate {
   frame: number;
   db: number;
+}
+
+/** Harmonics 1-8 of a note, in semitones above it. */
+const SERIES_SEMITONES = [0, 12, 19, 24, 28, 31, 34, 36];
+
+/** Is `midi` the note `root` or one of its first eight harmonics? */
+function inSeries(midi: number, root: number): boolean {
+  return SERIES_SEMITONES.includes(midi - root);
 }
 
 export class ChordTracker {
@@ -154,6 +201,8 @@ export class ChordTracker {
   private humHz: number | null = null;
   // Assisted onsets: the expected chord's partials, grouped by string.
   private partialHz: number[][] = [];
+  /** The previous target, for strums before the current one's fromFrame. */
+  private earlier: { target: ChordTarget; partialHz: number[][]; until: number } | null = null;
   private readonly energy = new Float64Array(ASSIST_HISTORY);
   private readonly stringEnergy: Float64Array[] = [];
   private hops = 0;
@@ -161,14 +210,8 @@ export class ChordTracker {
   private assistCandidates: AssistCandidate[] = [];
   private lastAssist = -Infinity;
   private readonly hann = new Float64Array(ASSIST_WINDOW);
-  // The background spectrum.
-  private background: Background | null = null;
-  private sinceBackground = 0;
-  private readonly bgFft = new Fft(BACKGROUND_SIZE);
-  private readonly bgWindow = new Float64Array(BACKGROUND_SIZE);
-  private bgSumW2 = 0;
-  /** Frame of the first sample heard. */
-  private origin = 0;
+  /** The input's background spectrum (kept by the Detector, shared across targets). */
+  private background: BackgroundModel | null = null;
 
   constructor(sampleRate: number, target: ChordTarget, kind: AnalyseOptions['kind'] = 'usb-amp') {
     this.sampleRate = sampleRate;
@@ -176,15 +219,14 @@ export class ChordTracker {
     this.target = target;
     for (let i = 0; i < ASSIST_WINDOW; i++)
       this.hann[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (ASSIST_WINDOW - 1));
-    for (let i = 0; i < BACKGROUND_SIZE; i++) {
-      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (BACKGROUND_SIZE - 1));
-      this.bgWindow[i] = w;
-      this.bgSumW2 += w * w;
-    }
     this.setTarget(target);
   }
 
   setTarget(target: ChordTarget): void {
+    this.earlier =
+      target.fromFrame !== undefined && this.partialHz.length && this.target !== target
+        ? { target: this.target, partialHz: this.partialHz, until: target.fromFrame }
+        : null;
     this.target = target;
     this.partialHz = target.expected.frets.flatMap((f, s) => {
       if (f === null) return [];
@@ -204,17 +246,12 @@ export class ChordTracker {
     if (this.end === null || frame !== this.end) {
       this.end = frame;
       this.start = frame;
-      this.origin = frame;
     }
     for (let i = 0; i < x.length; i++) {
       this.ring[(this.end + i) & (RING - 1)] = x[i]!;
       if (++this.sinceHop === 512) {
         this.sinceHop = 0;
         this.assistHop(this.end + i + 1);
-      }
-      if (++this.sinceBackground === BACKGROUND_SIZE / 2) {
-        this.sinceBackground = 0;
-        this.learnBackground(this.end + i + 1);
       }
     }
     this.end += x.length;
@@ -232,6 +269,11 @@ export class ChordTracker {
 
   setFloor(db: number): void {
     this.floorDb = db;
+  }
+
+  /** The input's background spectrum, kept by the Detector. */
+  setBackground(model: BackgroundModel | null): void {
+    this.background = model;
   }
 
   /** Mains hum found by the Detector (50 or 60 Hz), or null. */
@@ -258,13 +300,36 @@ export class ChordTracker {
     const out: StrumResult[] = [];
     const end = this.end;
     for (const p of [...this.pending]) {
-      // Wait until any second onset of a slow strum has been reported.
-      if (p.from === undefined) {
-        if (end < p.frame + this.s(MERGE_S + ONSET_REPORT_DELAY_S)) break;
+      // A strum played before the target changed is judged against the one it was played for.
+      const current = { target: this.target, partialHz: this.partialHz };
+      const before = this.earlier !== null && p.frame < this.earlier.until;
+      if (before) {
+        this.target = this.earlier!.target;
+        this.partialHz = this.earlier!.partialHz;
+      }
+      const result = this.process(p, end);
+      if (before) {
+        this.target = current.target;
+        this.partialHz = current.partialHz;
+      }
+      if (result === 'wait') break;
+      if (result) out.push(result);
+    }
+    return out;
+  }
+
+  /** One pending strum: its result, null (nothing to report), or 'wait' (not complete yet). */
+  private process(p: Pending, end: number): StrumResult | null | 'wait' {
+    {
+      // Wait until any next onset of a slow strum has been reported. A very slow strum
+      // (90 ms a string) can bring three onsets.
+      while (!p.mergeDone) {
+        const at = p.from ?? p.frame;
+        if (end < at + this.s(this.mergeS() + ONSET_REPORT_DELAY_S)) return 'wait';
         this.decideMerge(p);
       }
       const from = p.from!;
-      if (end < from + this.s(MAX_START_S + 0.02)) break;
+      if (end < from + this.s(MAX_START_S + 0.02)) return 'wait';
       const next = this.onsets.find((o) => o.frame > from);
       const limit = next ? next.frame - this.s(0.01) : Infinity;
       // A slow strum is still being played 80 ms after its onset: start once its last
@@ -280,32 +345,50 @@ export class ChordTracker {
         start = Math.min(from + this.s(MAX_START_S), Math.max(start, last + this.s(0.04)));
       const stop = Math.min(start + this.s(ANALYSE_TO_S - ANALYSE_FROM_S), limit);
       // The stretch must be complete, and any onset inside it known.
-      if (end < stop + this.s(ONSET_REPORT_DELAY_S) && !(next && end >= stop)) break;
+      if (end < stop + this.s(ONSET_REPORT_DELAY_S) && !(next && end >= stop)) return 'wait';
       this.pending.splice(this.pending.indexOf(p), 1);
-      const result = this.judge(p, start, stop);
-      if (result) out.push(result);
+      return this.judge(p, start, stop);
     }
-    return out;
+  }
+
+  /**
+   * Onsets closer than this may be one slow strum (s): MERGE_S, or at most 0.6 of the beat
+   * when a metronome sets it (validation round 2: fast strums on the beat were merged).
+   */
+  private mergeS(): number {
+    const beat = this.target.beatS;
+    return beat ? Math.min(MERGE_S, 0.6 * beat) : MERGE_S;
   }
 
   private decideMerge(p: Pending): void {
-    p.from = p.frame;
-    p.merged = false;
-    const second = this.onsets.find(
-      (o) => o.frame > p.frame && o.frame - p.frame <= this.s(MERGE_S),
-    );
-    if (!second) return;
+    const at = p.from ?? p.frame;
+    if (p.from === undefined) {
+      p.from = p.frame;
+      p.merged = false;
+    }
+    const second = this.onsets.find((o) => o.frame > at && o.frame - at <= this.s(this.mergeS()));
+    if (!second || second.frame - p.frame > this.s(MAX_STRUM_SPAN_S)) {
+      p.mergeDone = true;
+      return;
+    }
     // Still strumming: strings were still being struck well after the first onset, or the
     // second onset only brought in strings that weren't sounding yet. A normal strum has
     // struck all its strings within about 120 ms; a fresh strum re-strikes them all, and
     // this soon after the last one it brings a clear rise in level. A second onset that is
     // neither is the same strum going on (it would otherwise be reported twice).
+    // A big new rise is a fresh strum whatever came before it (round 2: a syllable just
+    // before a strum was merged with it, and the strum was reported at the syllable).
+    const fresh = this.riseAt(second.frame) >= FRESH_RISE_DB;
     const still =
-      this.lastStrike(p.frame + this.s(STRUM_OVER_S), second.frame - this.s(0.04)) !== null ||
-      this.lastStringStart(p.frame + this.s(STRUM_OVER_S), second.frame - this.s(0.04)) !== null ||
-      this.onlyNewStrings(p.frame, second.frame) ||
-      this.riseAt(second.frame) < RESTRUM_RISE_DB;
-    if (!still) return;
+      !fresh &&
+      (this.lastStrike(at + this.s(STRUM_OVER_S), second.frame - this.s(0.04)) !== null ||
+        this.lastStringStart(at + this.s(STRUM_OVER_S), second.frame - this.s(0.04)) !== null ||
+        this.onlyNewStrings(at, second.frame) ||
+        this.riseAt(second.frame) < RESTRUM_RISE_DB);
+    if (!still) {
+      p.mergeDone = true;
+      return;
+    }
     p.from = second.frame;
     p.merged = true;
     this.pending = this.pending.filter((q) => q.frame !== second.frame);
@@ -427,7 +510,7 @@ export class ChordTracker {
       sampleRate: this.sampleRate,
       floorDb: this.floorDb,
       kind: this.kind,
-      background: this.background,
+      background: this.background?.current ?? null,
       humHz: this.humHz,
     });
   }
@@ -447,38 +530,106 @@ export class ChordTracker {
     if (!analysis) return null;
     const riseDb = this.riseAt(p.frame);
     if (analysis.driven && riseDb < DRIVEN_MIN_RISE_DB) return null;
-    const readings = this.pitches.filter((r) => r.frame >= from && r.frame <= to);
+    // (A clear pitch on a mains hum harmonic is the hum, not a voice or the guitar.)
+    const hum = this.humHz;
+    const readings = this.pitches.filter(
+      (r) =>
+        r.frame >= from &&
+        r.frame <= to &&
+        !(
+          hum &&
+          Math.abs(
+            1200 * Math.log2(r.reading.hz / (hum * Math.max(1, Math.round(r.reading.hz / hum)))),
+          ) < 30
+        ),
+    );
+    // How the level moves: a string dies away slowly and evenly; a syllable stops, and the
+    // next one starts.
+    const lengthS = (to - from) / this.sampleRate;
+    const fall = this.levelDb(from, from + this.s(0.08)) - this.levelDb(to - this.s(0.08), to);
+    const fade = lengthS >= FADE_MIN_S ? fall / (lengthS - 0.08) : 0;
+    const shape = this.envelopeShape(p.from ?? p.frame, to);
+    // Drive compresses a strum: it holds its level and its pitch can wobble. Only a sound with
+    // two strings heard counts as driven guitar here (a steady vowel looks "driven" too).
+    const drivenChord =
+      analysis.driven && analysis.strings.filter((st) => st === 'heard').length >= 2;
     let pitch: StrumResult['pitch'] = null;
     let steady = false;
-    let gliding = false;
+    let sung = false;
+    // A voice (speech, humming, singing, a whistle; validation round 2), never a chord:
+    // - it fades much faster than a string (a syllable ends), or falls far below its peak, or
+    //   rises again after falling (the next syllable);
+    let voice =
+      fade > VOICE_FADE_DB_PER_S || shape.dip > VOICE_DIP_DB || shape.reRise > VOICE_RERISE_DB;
     if (readings.length) {
       const hz = median(readings.map((r) => r.reading.hz));
       const exact = 69 + 12 * Math.log2(hz / 440);
       pitch = { midi: Math.round(exact), cents: (exact - Math.round(exact)) * 100 };
-      const spread = median(readings.map((r) => Math.abs(1200 * Math.log2(r.reading.hz / hz))));
-      steady = readings.length >= SINGLE_READINGS && spread * 1.48 <= SINGLE_SPREAD_CENTS;
-      // A clear pitch that wanders is a voice (or a whistle): strings in a chord hold theirs.
-      // (The range of the middle 80% of the readings.)
-      // A glide moves in small steps; a strum's readings jump between its notes instead.
+      // The range of the middle 80% of the clear readings, and how often they jump.
       const path = readings.map((r) => 1200 * Math.log2(r.reading.hz / hz));
       const cents = [...path].sort((a, b) => a - b);
-      const lo = cents[Math.floor(cents.length * 0.1)]!;
-      const hi = cents[Math.ceil(cents.length * 0.9) - 1]!;
+      const range =
+        cents[Math.ceil(cents.length * 0.9) - 1]! - cents[Math.floor(cents.length * 0.1)]!;
       let jumps = 0;
       for (let k = 1; k < path.length; k++) if (Math.abs(path[k]! - path[k - 1]!) > 50) jumps++;
-      gliding =
-        readings.length >= GLIDE_READINGS &&
-        hi - lo > GLIDE_CENTS &&
-        hi - lo < 400 &&
-        jumps <= path.length * 0.15;
+      steady = readings.length >= SINGLE_READINGS && range <= STEADY_CENTS;
+      // - a clear pitch that moves smoothly (vibrato, a glide) while the level holds (a
+      //   strummed chord's pitch can wobble too, but it dies away);
+      const smooth =
+        readings.length >= VOICE_READINGS &&
+        range > STEADY_CENTS &&
+        range < VOICE_MAX_GLIDE_CENTS &&
+        jumps <= path.length * 0.2;
+      // - or clear pitches that are mostly not notes of the chord, nor of a chord it may
+      //   sound like (a neighbour played instead is "sounds like", not a voice).
+      const pcs = new Set(
+        [this.target.expected, ...this.target.candidates].flatMap((c) =>
+          c.frets.flatMap((f, s) =>
+            f === null || f === undefined ? [] : [(OPEN_MIDI[s]! + f) % 12],
+          ),
+        ),
+      );
+      const off = readings.filter((r) => {
+        const e = 69 + 12 * Math.log2(r.reading.hz / 440);
+        const m = Math.round(e);
+        return Math.abs(e - m) > 0.4 || !pcs.has(((m % 12) + 12) % 12);
+      }).length;
+      // - or one steady pitch that does not die away at all (a sung or hummed note whose
+      //   weak fundamental hides its harmonic series);
+      sung =
+        readings.length >= VOICE_READINGS &&
+        range <= STEADY_CENTS &&
+        lengthS >= FADE_MIN_S &&
+        fade < SUNG_DB_PER_S;
+      voice ||=
+        (smooth && fade < HELD_DB_PER_S && !drivenChord) ||
+        (readings.length >= OFF_CHORD_READINGS && off > readings.length / 2);
     }
-    // One clear, steady pitch whose harmonics explain the sound: a single note (a pluck, or
-    // a voice), not a strum.
+    // A string heard that is neither that pitch nor one of its harmonics is a second note:
+    // a chord (a power chord's fifth, or a ringing extra string), not one note.
+    const oneSeries =
+      pitch !== null &&
+      analysis.strings.every(
+        (st, s) =>
+          (st !== 'heard' && st !== 'extra') ||
+          inSeries(OPEN_MIDI[s]! + (this.target.expected.frets[s] ?? 0), pitch.midi),
+      );
+    // One clear, steady pitch whose harmonics explain the sound: one note. Dying away like a
+    // string, it is a single pluck; holding its level, a hummed or sung note.
     const x = steady && pitch ? this.stretch(from, to) : null;
-    const single =
+    const oneNote =
       x !== null &&
+      oneSeries &&
       seriesShare(x, this.sampleRate, midiToHz(pitch!.midi + pitch!.cents / 100)) >=
         SINGLE_SERIES_SHARE;
+    const dies = fall >= SINGLE_DECAY_DB;
+    // (A held steady pitch is a voice only if it is one note: strings of the chord heard
+    // apart from its harmonics make it a chord, whose beating can hold its level a while.)
+    if (sung && oneSeries && !drivenChord) voice = true;
+    // (Through drive a power chord is one harmonic series, from its difference tone, and
+    // holds its level: a chord.)
+    if (oneNote && !dies && !drivenChord) voice = true;
+    if (voice) return null;
     const result: StrumResult = {
       ...analysis,
       frame: p.frame,
@@ -488,18 +639,36 @@ export class ChordTracker {
       pitch,
       riseDb,
     };
-    // A voice: a wandering pitch, or one steady note that isn't the shape's.
-    if (gliding) return null;
-    const shapeNote = pitch !== null && this.noteOfShape(pitch.midi);
-    if (single && !shapeNote) return null;
-    // (Distortion compresses the sound: a driven re-strum shows no rise in its partials.)
-    if (!this.enoughEvidence(analysis) || (!analysis.driven && !this.restruck(p.frame))) {
-      // Not a strum of this chord. A single steady note of the shape is a pluck (the
-      // string check); anything else (a knock) is not reported at all.
-      if (!single) return null;
+    // A single note is never a chord verdict (validation round 2: a hummed D3 said "Didn't
+    // hear …"): a pluck of the shape for the string check, or nothing.
+    if (oneNote && dies) {
+      if (!pitch || !this.noteOfShape(pitch.midi)) return null;
       return { ...result, verdict: 'unsure', faultString: null, soundsLike: null, single: true };
     }
+    // (Distortion compresses the sound: a driven re-strum shows no rise in its partials.)
+    if (!this.enoughEvidence(analysis) || (!analysis.driven && !this.restruck(p.frame)))
+      return null;
     return result;
+  }
+
+  /**
+   * The level's shape from the onset to the end of the stretch, in 10 ms blocks: how far it
+   * falls below its peak (dip) and how far it rises again after its lowest point (reRise).
+   */
+  private envelopeShape(from: number, to: number): { dip: number; reRise: number } {
+    const block = this.s(0.01);
+    const env: number[] = [];
+    for (let f = from; f + block <= to; f += block) env.push(this.levelDb(f, f + block));
+    if (env.length < 3) return { dip: 0, reRise: 0 };
+    let peak = 0;
+    for (let k = 1; k < env.length; k++) if (env[k]! > env[peak]!) peak = k;
+    let low = env[peak]!;
+    let reRise = 0;
+    for (let k = peak + 1; k < env.length; k++) {
+      low = Math.min(low, env[k]!);
+      reRise = Math.max(reRise, env[k]! - low);
+    }
+    return { dip: env[peak]! - Math.min(...env.slice(peak)), reRise };
   }
 
   /**
@@ -521,13 +690,17 @@ export class ChordTracker {
     // A as 20·log10(A) - 12 dB; this is a partial about 10 dB over the floor's RMS.)
     const noise = Math.max(-100, this.floorDb);
     if (Math.max(...a) < noise - 2) return true;
-    return a.some((v, k) => b[k]! - v >= RESTRIKE_RISE_DB);
+    // One string by RESTRIKE_RISE_DB and another lifted a little too (validation round 2: a
+    // sung D4 or a whistle over a ringing chord raised only the one string at its pitch).
+    const rises = a.map((v, k) => b[k]! - v);
+    const rising = rises.filter((r) => r >= RESTRIKE_RISE_DB).length;
+    const lifted = rises.filter((r) => r >= RESTRIKE_LIFT_DB).length;
+    return rising >= 1 && lifted >= Math.min(2, a.length);
   }
 
   /**
-   * Enough of the chord to say anything about it: at least a third of the strings that can
-   * be judged were heard (at least one). For "sounds like", half the strings both chords
-   * share (where any can be judged).
+   * Enough of the chord to say anything about it: at least two strings heard. For "sounds
+   * like", half the strings both chords share (where any can be judged), at least one.
    */
   private enoughEvidence(a: ChordAnalysis): boolean {
     const frets = this.target.expected.frets;
@@ -548,7 +721,11 @@ export class ChordTracker {
       if (st === 'heard') heard++;
     });
     if (like) return heard >= Math.ceil(judgeable / 2);
-    return heard >= 1 && heard >= judgeable / 3;
+    // Two strings at least: one voice, hum or knock can light up one (validation round 2).
+    // Where only two strings can be judged at all (a power chord, or a mic that cuts the
+    // low strings' fundamentals and leaves octaves that share every partial), one: voices
+    // are told apart before this (judge).
+    return heard >= 2 || (judgeable <= 2 && heard >= 1);
   }
 
   /**
@@ -567,42 +744,6 @@ export class ChordTracker {
         (f > 0 && midi === OPEN_MIDI[s])
       );
     });
-  }
-
-  // ---------------------------------------------------------------- the background
-
-  /**
-   * While nothing has been played for a while and the level is steady, keep the spectrum
-   * of what the input hears: the room's hum, fan and noise. The frame ends a quarter
-   * second back, so any onset in it has been reported.
-   */
-  private learnBackground(now: number): void {
-    const to = now - this.s(0.25);
-    const from = to - BACKGROUND_SIZE;
-    if (from < this.start) return;
-    const half = from + BACKGROUND_SIZE / 2;
-    // No onset in the frame or the few seconds before it (strings still ring). Onsets in
-    // the first half second of the stream are its start settling, not strums.
-    const busy = (frame: number) =>
-      frame >= Math.max(from - this.s(QUIET_AFTER_ONSET_S), this.origin + this.s(0.5)) &&
-      frame <= to;
-    if (this.onsets.some((o) => busy(o.frame))) return;
-    if (this.assistCandidates.some((c) => busy(c.frame))) return;
-    if (Math.abs(this.levelDb(from, half) - this.levelDb(half, to)) > QUIET_STEADY_DB) return;
-    const fft = this.bgFft;
-    for (let i = 0; i < BACKGROUND_SIZE; i++) {
-      fft.re[i] = this.ring[(from + i) & (RING - 1)]! * this.bgWindow[i]!;
-      fft.im[i] = 0;
-    }
-    fft.run();
-    const bins = BACKGROUND_SIZE / 2;
-    const fresh = !this.background;
-    const power = this.background?.power ?? new Float64Array(bins);
-    for (let k = 0; k < bins; k++) {
-      const p = (fft.re[k]! * fft.re[k]! + fft.im[k]! * fft.im[k]!) / this.bgSumW2;
-      power[k] = fresh ? p : 0.5 * power[k]! + 0.5 * p;
-    }
-    this.background = { binHz: this.sampleRate / BACKGROUND_SIZE, power };
   }
 
   // ---------------------------------------------------------------- assisted onsets

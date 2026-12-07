@@ -27,6 +27,7 @@ export function normaliseProgress(doc: ChordProgressDoc | null | undefined): Cho
     schemaVersion: SCHEMA_VERSION,
     chords: doc.chords.filter((c) => isChordName(c.name)),
     pairs: (doc.pairs ?? []).filter((p) => isChordName(p.a) && isChordName(p.b)),
+    ...(doc.songs ? { songs: doc.songs } : {}),
   };
 }
 
@@ -220,7 +221,50 @@ function unlockedPath(doc: ChordProgressDoc): ChordName[] {
   return [...OPEN_PATH, ...POWER_PATH].filter((n) => isUnlocked(doc, n));
 }
 
-export function todaysPlan(doc: ChordProgressDoc): TodaysPlan {
+/** A song played this recently is not suggested again (unless nothing else is ready). */
+const SONG_REST_DAYS = 3;
+
+/** Local calendar day number (days since 1970 in the player's time zone). */
+function dayNumber(t: Date): number {
+  return Math.floor((t.getTime() - t.getTimezoneOffset() * 60_000) / 86_400_000);
+}
+
+/**
+ * Today's song (validation round 2: Home suggested the same song every day). Among the
+ * songs the player can play: not one played in the last few days or already completed, the
+ * ones using most of the chords practised today (or today's drill set), and among those a
+ * different one each day. Before any is unlocked: the closest one.
+ */
+export function songOfTheDay(
+  doc: ChordProgressDoc,
+  todaysChords: readonly ChordName[],
+  now: Date,
+): SongStatus | null {
+  const songs = songsForPlayer(masteredChords(doc));
+  const ready = songs.filter((s) => s.unlocked);
+  if (!ready.length) return songs[0] ?? null;
+  const today = dayNumber(now);
+  const plays = new Map((doc.songs ?? []).map((p) => [p.id, p]));
+  const rested = ready.filter((s) => {
+    const p = plays.get(s.song.id);
+    if (!p) return true;
+    const at = Date.parse(p.lastPlayedAt);
+    return !p.completed && !(today - dayNumber(new Date(at)) < SONG_REST_DAYS);
+  });
+  const pool = rested.length ? rested : ready;
+  const practisedToday = new Set<string>(
+    doc.chords
+      .filter((c) => c.lastPracticedAt && dayNumber(new Date(c.lastPracticedAt)) === today)
+      .map((c) => c.name),
+  );
+  const chords = practisedToday.size ? practisedToday : new Set<string>(todaysChords);
+  const score = (s: SongStatus) => s.song.chords.filter((c) => chords.has(c)).length;
+  const best = Math.max(...pool.map(score));
+  const top = pool.filter((s) => score(s) === best);
+  return top[((today % top.length) + top.length) % top.length]!;
+}
+
+export function todaysPlan(doc: ChordProgressDoc, now: Date = new Date()): TodaysPlan {
   const unlocked = unlockedPath(doc);
   const learning = unlocked.filter((n) => chordState(doc, n) !== 'mastered');
   const pool = learning.length ? learning : unlocked;
@@ -264,8 +308,7 @@ export function todaysPlan(doc: ChordProgressDoc): TodaysPlan {
   const title = pair.includes(weakest)
     ? `${pair[0]} to ${pair[1]}`
     : `${weakest}, then ${pair[0]} to ${pair[1]}`;
-  const songs = songsForPlayer(masteredChords(doc));
-  const song = songs.find((s) => s.unlocked) ?? songs[0] ?? null;
+  const song = songOfTheDay(doc, set, now);
   return { weakest, pair, set, title, song };
 }
 

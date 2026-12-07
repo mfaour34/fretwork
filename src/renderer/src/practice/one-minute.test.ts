@@ -80,8 +80,14 @@ describe('one-minute changes', () => {
       { type: 'start', time: 0 },
       { type: 'strum', result: strum('A'), time: 1 },
     );
-    // D was played but not heard at all; then A rings while D is expected.
-    s = go(s, { type: 'strum', result: like('D', 'A'), time: 3 });
+    // D was played (an onset) but got no result at all; then A rings while D is expected.
+    s = go(
+      s,
+      { type: 'onset', time: 1 },
+      { type: 'onset', time: 2 },
+      { type: 'onset', time: 3 },
+      { type: 'strum', result: like('D', 'A'), time: 3 },
+    );
     expect(s.count).toBe(2);
     expect(nextChord(s)).toBe('D');
     s = go(
@@ -110,6 +116,37 @@ describe('one-minute changes', () => {
     expect(go(s, { type: 'strum', result: { ...strum('D'), single: true }, time: 5 }).count).toBe(
       0,
     );
+  });
+
+  it('no resync without a strum in between that got no result (validation round 2)', () => {
+    const like = { ...strum('D', 'sounds-like'), soundsLike: 'A' };
+    let s = go(
+      initialOneMinute(['A', 'D']),
+      { type: 'start', time: 0 },
+      { type: 'onset', time: 1 },
+      { type: 'strum', result: strum('A'), time: 1 },
+    );
+    // A again, twice: re-strums of A, not a missed D.
+    s = go(
+      s,
+      { type: 'onset', time: 2.5 },
+      { type: 'strum', result: like, time: 2.5 },
+      { type: 'onset', time: 4 },
+      { type: 'strum', result: like, time: 4 },
+    );
+    expect(s.count).toBe(0);
+    expect(nextChord(s)).toBe('D');
+    // An unclean D, then A: still no catch-up.
+    s = go(
+      s,
+      { type: 'onset', time: 5 },
+      { type: 'strum', result: strum('D', 'not-heard'), time: 5 },
+      { type: 'onset', time: 6.5 },
+      { type: 'strum', result: like, time: 6.5 },
+    );
+    expect(s.count).toBe(0);
+    s = go(s, { type: 'onset', time: 8 }, { type: 'strum', result: strum('D'), time: 8 });
+    expect(s.count).toBe(1);
   });
 
   it('strums before the start set the first chord without counting', () => {

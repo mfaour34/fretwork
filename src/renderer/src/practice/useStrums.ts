@@ -5,10 +5,17 @@ import { useEffect, useRef } from 'react';
 import type { ChordTarget, StrumResult } from '../audio/dsp/chord-tracker';
 import { inputManager } from '../audio/input-manager';
 
-export function useStrums(target: ChordTarget | null, onStrum: (strum: StrumResult) => void): void {
+export function useStrums(
+  target: ChordTarget | null,
+  onStrum: (strum: StrumResult) => void,
+  /** Every onset (capture-clock frame), judged or not. */
+  onOnset?: (frame: number) => void,
+): void {
   const handler = useRef(onStrum);
+  const onsetHandler = useRef(onOnset);
   useEffect(() => {
     handler.current = onStrum;
+    onsetHandler.current = onOnset;
   });
 
   useEffect(() => {
@@ -17,7 +24,10 @@ export function useStrums(target: ChordTarget | null, onStrum: (strum: StrumResu
 
   useEffect(() => {
     const off = inputManager.listen((events) => {
-      for (const e of events) if (e.type === 'strum') handler.current(e.strum);
+      for (const e of events) {
+        if (e.type === 'strum') handler.current(e.strum);
+        else if (e.type === 'onset') onsetHandler.current?.(e.frame);
+      }
     });
     return () => {
       off();

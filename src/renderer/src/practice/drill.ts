@@ -319,7 +319,15 @@ function onStrum(
 ): DrillState {
   const st = currentStep(s);
   const chord = target(s);
-  if (r.chord !== chord) return s; // judged against a chord that is no longer the target
+  if (r.chord !== chord) {
+    // Played just before the change, and judged against the chord it was played for (the
+    // detector judges each strum against the target at its onset; validation round 2): it
+    // counts for that chord. The diagram and the sentence stay on the new one.
+    if (r.chord === s.previous && s.changeFrom !== null && time < s.changeFrom) {
+      return countLate(s, r);
+    }
+    return s; // judged against a chord that is no longer the target
+  }
   // A single note is only for the string check.
   if (r.single && st.stage !== 'string-check') return s;
   if (st.stage === 'string-check') {
@@ -360,6 +368,26 @@ function onStrum(
   if (st.stage !== 'hold' && s.moveOn === 'clean') next = advanceCycle(next, time);
   if (stepDone(next)) next = enterStep(next, next.step + 1, time);
   return next;
+}
+
+/** A result for the chord before the change: its count and the streak, nothing else. */
+function countLate(s: DrillState, r: StrumLikeResult): DrillState {
+  if (r.single || r.verdict === 'unsure') return s;
+  const name = r.chord as ChordName;
+  const clean = r.verdict === 'clean';
+  const c = s.session.counts[name] ?? { strums: 0, clean: 0 };
+  return {
+    ...s,
+    streak: clean ? s.streak + 1 : 0,
+    bestStreak: Math.max(s.bestStreak, clean ? s.streak + 1 : s.streak),
+    session: {
+      ...s.session,
+      counts: {
+        ...s.session.counts,
+        [name]: { strums: c.strums + 1, clean: c.clean + (clean ? 1 : 0) },
+      },
+    },
+  };
 }
 
 function onBeat(s: DrillState, time: number): DrillState {

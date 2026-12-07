@@ -45,8 +45,13 @@ import {
 import { updateProgress } from '../practice/useProgress';
 import { inputSampleRate, useStrums } from '../practice/useStrums';
 
-/** The drill saves this long after the last judged strum. */
+/** On the beat, a strum this much before the change is already for the new chord (s). */
+const EARLY_STRUM_S = 0.15;
+
+/** The drill saves this long after the last judged strum... */
 const SAVE_AFTER_MS = 2000;
+/** ...or this long after the first unsaved one, while strums keep coming (validation round 2). */
+const SAVE_MAX_WAIT_MS = 10_000;
 
 function chosenSet() {
   return parseSet(hashParams(window.location.hash).get('set'));
@@ -93,19 +98,40 @@ export function ChordDrillScreen() {
   const step = currentStep(state);
   const now = target(state);
   const { past, next } = lane(state);
-  const chordTarget = useMemo(() => targetFor(now, state.set), [now, state.set]);
+  // Each strum is judged against the chord due at its onset (validation round 2): the target
+  // applies from the change, a little before it on the beat (a strum just ahead of the
+  // click is for the new chord). The beat also bounds how far apart one slow strum's
+  // onsets can be.
+  const clicking = step.stage !== 'string-check' && status.phase === 'ready';
+  const changeFrom = state.changeFrom;
+  const early = state.moveOn === 'beat' ? EARLY_STRUM_S : 0;
+  const beatS = clicking ? 60 / bpmFor(speed) : undefined;
+  const chordTarget = useMemo(
+    () => ({
+      ...targetFor(now, state.set),
+      ...(changeFrom !== null
+        ? { fromFrame: Math.round((changeFrom - early) * inputSampleRate()) }
+        : {}),
+      ...(beatS ? { beatS } : {}),
+    }),
+    [now, state.set, changeFrom, early, beatS],
+  );
 
   // Save the session's strums to the player's progress as it goes (a couple of seconds
-  // after the last change) and when leaving, so closing the window loses nothing. Only
-  // what was added since the last save is written.
+  // after the last change, and at least every SAVE_MAX_WAIT_MS while playing on) and when
+  // leaving, so closing the window loses nothing. Only what was added since the last save
+  // is written.
   useEffect(() => {
     profileAtStart.current ??= profile?.id ?? null;
   }, [profile]);
   const saved = useRef<SessionStrums>(emptySession());
+  /** When the oldest unsaved change came (performance.now()), or null. */
+  const unsavedSince = useRef<number | null>(null);
   const save = useCallback(() => {
     const id = profileAtStart.current;
     const session = latest.current.session;
     const delta = sessionDelta(session, saved.current);
+    unsavedSince.current = null;
     if (!id || sessionIsEmpty(delta)) return;
     saved.current = session;
     void updateProgress(id, (doc) => recordSession(doc, delta)).catch((e: unknown) =>
@@ -113,7 +139,11 @@ export function ChordDrillScreen() {
     );
   }, []);
   useEffect(() => {
-    const t = window.setTimeout(save, SAVE_AFTER_MS);
+    if (sessionIsEmpty(sessionDelta(state.session, saved.current))) return;
+    const now = performance.now();
+    unsavedSince.current ??= now;
+    const wait = Math.min(SAVE_AFTER_MS, unsavedSince.current + SAVE_MAX_WAIT_MS - now);
+    const t = window.setTimeout(save, Math.max(0, wait));
     return () => window.clearTimeout(t);
   }, [state.session, save]);
   useEffect(() => {
@@ -142,7 +172,6 @@ export function ChordDrillScreen() {
   useStrums(status.phase === 'ready' ? chordTarget : null, onStrum);
 
   // The metronome: on for every step but the string check.
-  const clicking = step.stage !== 'string-check' && status.phase === 'ready';
   useEffect(() => {
     if (!clicking) return;
     const m = new Metronome();

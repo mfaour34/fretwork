@@ -22,7 +22,7 @@ import {
 } from '../practice/one-minute';
 import { MASTERED_PER_MINUTE, pairOf, recordOneMinute, todaysPlan } from '../practice/progress';
 import { useProgress } from '../practice/useProgress';
-import { useStrums } from '../practice/useStrums';
+import { inputSampleRate, useStrums } from '../practice/useStrums';
 
 const RING = 854.5; // circumference of the timer ring (r = 136)
 
@@ -55,9 +55,13 @@ export function OneMinuteScreen() {
     tuning.current.add(strum.cents);
     const out = tuning.current.outOfTune();
     setTuningLine(out === null ? null : tuningHint(out));
-    dispatch({ type: 'strum', result: strum, time: performance.now() / 1000 });
+    // Strums and onsets on the capture clock, so a strum that got no result shows.
+    dispatch({ type: 'strum', result: strum, time: strum.frame / inputSampleRate() });
   }, []);
-  useStrums(status.phase === 'ready' ? chordTarget : null, onStrum);
+  const onOnset = useCallback((frame: number) => {
+    dispatch({ type: 'onset', time: frame / inputSampleRate() });
+  }, []);
+  useStrums(status.phase === 'ready' ? chordTarget : null, onStrum, onOnset);
 
   // The minute's clock.
   useEffect(() => {

@@ -8,6 +8,8 @@ import type { StrumLikeResult } from './drill';
 export const MINUTE_S = 60;
 /** A change there and back takes at least this long (s): a quicker repeat is a re-strum. */
 const MISSED_CHANGE_S = 1;
+/** An onset this far from both clean strums is a strum of its own (s). */
+const OWN_ONSET_S = 0.25;
 
 export interface OneMinuteState {
   pair: [ChordName, ChordName];
@@ -19,6 +21,8 @@ export interface OneMinuteState {
   /** When it rang (s), and how many strums were judged since. */
   lastCleanAt: number | null;
   judgedSince: number;
+  /** Onsets heard (capture clock, s), the last few seconds: a strum that got no result. */
+  onsets: number[];
   phase: 'ready' | 'running' | 'paused' | 'finished';
   /** Seconds counted before the current run started (pauses). */
   elapsedBefore: number;
@@ -33,6 +37,8 @@ export type OneMinuteAction =
   | { type: 'pause'; time: number }
   | { type: 'tick'; time: number }
   | { type: 'strum'; result: StrumLikeResult; time: number }
+  /** Something was played at `time` (an onset, capture clock), judged or not. */
+  | { type: 'onset'; time: number }
   | { type: 'adjust'; by: 1 | -1 }
   | { type: 'reset'; pair?: [ChordName, ChordName] };
 
@@ -44,6 +50,7 @@ export function initialOneMinute(pair: [ChordName, ChordName]): OneMinuteState {
     lastClean: null,
     lastCleanAt: null,
     judgedSince: 0,
+    onsets: [],
     phase: 'ready',
     elapsedBefore: 0,
     runningSince: null,
@@ -87,6 +94,9 @@ export function oneMinuteReducer(s: OneMinuteState, a: OneMinuteAction): OneMinu
       }
       return { ...s, elapsed };
     }
+    case 'onset':
+      if (s.phase === 'finished') return s;
+      return { ...s, onsets: [...s.onsets.filter((o) => o > a.time - 10), a.time].slice(-16) };
     case 'strum': {
       // Strums before the start count too: the first clean chord sets where the player is.
       if (s.phase === 'finished' || s.phase === 'paused') return s;
@@ -95,22 +105,30 @@ export function oneMinuteReducer(s: OneMinuteState, a: OneMinuteAction): OneMinu
       const other = s.pair[s.next === 0 ? 1 : 0];
       // Back in step (validation round 1: one missed strum used to cost two changes). The
       // strum was judged against the chord to play next, but rang clean as the other one.
-      // If nothing was heard in between, and there was time for a change and back, the
-      // strum of the next chord was missed: count it, and this change back.
+      // Only if the next chord was played and missed (validation round 2): something was
+      // played in between that got no result at all, and there was time for a change and
+      // back. Then count it, and this change back.
       if (r.verdict === 'sounds-like' && r.soundsLike === other && r.chord === nextChord(s)) {
+        const since = s.lastCleanAt;
         const missed =
           s.phase === 'running' &&
           s.lastClean === other &&
           s.judgedSince === 0 &&
-          s.lastCleanAt !== null &&
-          a.time - s.lastCleanAt >= MISSED_CHANGE_S;
-        return {
-          ...s,
-          count: s.count + (missed ? 2 : 0),
-          lastClean: other,
-          lastCleanAt: a.time,
-          judgedSince: 0,
-        };
+          since !== null &&
+          a.time - since >= MISSED_CHANGE_S &&
+          s.onsets.some((o) => o > since + OWN_ONSET_S && o < a.time - OWN_ONSET_S);
+        if (missed) {
+          return {
+            ...s,
+            count: s.count + 2,
+            lastClean: other,
+            lastCleanAt: a.time,
+            judgedSince: 0,
+          };
+        }
+        // Otherwise it is the same chord again (the first one heard sets where the player is).
+        if (s.lastClean === null) return { ...s, lastClean: other, lastCleanAt: a.time };
+        return s.lastClean === other ? { ...s, lastCleanAt: a.time } : s;
       }
       if (r.verdict !== 'clean' || r.chord !== nextChord(s)) {
         return r.verdict === 'unsure' ? s : { ...s, judgedSince: s.judgedSince + 1 };

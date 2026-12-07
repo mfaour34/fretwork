@@ -1,5 +1,5 @@
-// Chord detection regression harness: the M3 validation cases (round 1), with both synth
-// variants (`npm run test:detect`).
+// Chord detection regression harness: the M3 validation cases (round 1), on all three synth
+// families: Karplus-Strong even and rough, and the additive one (round 2) (`npm run test:detect`).
 // - Knocks, thumps and voices must never produce a result (they gave "Didn't hear …").
 // - An unplayed string ringing must be reported as that extra string (C with the low E
 //   ringing said "That sounded like C major 7").
@@ -19,6 +19,8 @@ import { type SynthVariant, rng } from '../../../../test-utils/guitar-synth';
 import { CHORDS, CHORD_NAMES, type ChordName } from '../../music/chords';
 
 const SR = 48000;
+/** Three synth families: Karplus-Strong even and rough, and the additive one (round 2). */
+const FAMILIES: (SynthVariant | 'additive')[] = ['even', 'rough', 'additive'];
 
 function summary(results: readonly (StrumResult | null)[]): string {
   const c: Record<string, number> = {};
@@ -133,30 +135,36 @@ describe('knocks, thumps and voices never produce a result (validation round 1)'
 });
 
 describe('an unplayed string ringing is named as the extra string', () => {
-  it.each(['even', 'rough'] as SynthVariant[])(
-    'every chord and extra string (%s synth)',
-    (variant) => {
-      const wrong: string[] = [];
-      for (const chord of CHORD_NAMES) {
-        CHORDS[chord].frets.forEach((f, s) => {
-          if (f !== null) return;
-          const label: TakeLabel = { chord, fault: 'extra', string: s };
-          for (const input of ['amp', 'mic'] as const) {
-            const { x, times } = synthTake(label, input, { strums: 4, seed: 3, variant });
-            const kind = input === 'mic' ? 'mic' : 'usb-amp';
-            const m = matchStrums(detectStrums(x, SR, chord, kind), times, SR);
-            const ok = m.filter((r) => r?.verdict === 'extra' && r.faultString === s).length;
-            if (ok < 3) wrong.push(`${input} ${chord} + s${s}: ${summary(m)}`);
-          }
-        });
-      }
-      expect(wrong).toEqual([]);
-    },
-  );
+  it.each(FAMILIES)('every chord and extra string (%s synth)', (variant) => {
+    const wrong: string[] = [];
+    for (const chord of CHORD_NAMES) {
+      CHORDS[chord].frets.forEach((f, s) => {
+        if (f !== null) return;
+        const label: TakeLabel = { chord, fault: 'extra', string: s };
+        for (const input of ['amp', 'mic'] as const) {
+          const { x, times } = synthTake(label, input, { strums: 4, seed: 3, variant });
+          const kind = input === 'mic' ? 'mic' : 'usb-amp';
+          const m = matchStrums(detectStrums(x, SR, chord, kind), times, SR);
+          // On the mic, C with the low E ringing and C major 7 are the same sound but for
+          // the low E's fundamental (82 Hz), which a small mic barely hears: either is right
+          // there (validation round 2: the low E is named only on its own fundamental or a
+          // strong octave when C major 7 explains its other partials).
+          const twin = input === 'mic' && chord === 'C' && s === 0;
+          const ok = m.filter(
+            (r) =>
+              (r?.verdict === 'extra' && r.faultString === s) ||
+              (twin && r?.verdict === 'sounds-like' && r.soundsLike === 'C major 7'),
+          ).length;
+          if (ok < 3) wrong.push(`${input} ${chord} + s${s}: ${summary(m)}`);
+        }
+      });
+    }
+    expect(wrong).toEqual([]);
+  });
 
   it('C with the low E ringing: the extra string, never "C major 7"', () => {
     const results: (StrumResult | null)[] = [];
-    for (const variant of ['even', 'rough'] as SynthVariant[]) {
+    for (const variant of FAMILIES) {
       for (const seed of [1, 2, 3]) {
         const take = synthTake({ chord: 'C', fault: 'extra', string: 0 }, 'amp', {
           strums: 4,
@@ -166,7 +174,7 @@ describe('an unplayed string ringing is named as the extra string', () => {
         results.push(...matchStrums(detectStrums(take.x, SR, 'C', 'usb-amp'), take.times, SR));
       }
     }
-    expect(summary(results)).toBe('{"extra s0":24}');
+    expect(summary(results)).toBe('{"extra s0":36}');
   });
 });
 
@@ -181,7 +189,7 @@ describe('hum and room noise make no extra strings', () => {
     const all: (StrumResult | null)[] = [];
     const bad: string[] = [];
     for (const chord of chords) {
-      for (const variant of ['even', 'rough'] as SynthVariant[]) {
+      for (const variant of FAMILIES) {
         const { x, times } = synthTake({ chord, fault: 'clean' }, input, {
           strums: 4,
           gapS: 2,
@@ -211,7 +219,7 @@ describe('hum and room noise make no extra strings', () => {
     const all: (StrumResult | null)[] = [];
     const bad: string[] = [];
     for (const chord of chords) {
-      for (const variant of ['even', 'rough'] as SynthVariant[]) {
+      for (const variant of FAMILIES) {
         const { x, times } = synthTake({ chord, fault: 'clean' }, 'mic', {
           strums: 4,
           gapS: 2,
@@ -284,7 +292,7 @@ describe('slow strums with weak pick attacks, up and down (rough synth)', () => 
 });
 
 describe('one result per normal strum', () => {
-  it.each(['even', 'rough'] as SynthVariant[])('every chord, amp and mic (%s synth)', (variant) => {
+  it.each(FAMILIES)('every chord, amp and mic (%s synth)', (variant) => {
     const extra: string[] = [];
     for (const chord of CHORD_NAMES) {
       for (const input of ['amp', 'mic'] as const) {

@@ -9,7 +9,53 @@
 const HUM_CORRELATION = 0.95;
 const WINDOW = 4096;
 const CHECK_S = 0.25;
+/** For the first second, every 50 ms: strumming may start at once (validation round 2). */
+const FIRST_CHECK_S = 0.05;
 const REMEMBER_S = 30;
+/**
+ * The correlation is taken on the input averaged over this long (s), a low-pass near
+ * 6 kHz: round 2 found that a mic's hiss (12 dB under a hum) pulled the raw correlation
+ * down to about 0.82, so the hum went unnoticed. Averaging keeps the hum and its low
+ * harmonics and drops most of the hiss (0.98 then); strummed chords stay below 0.3.
+ */
+const SMOOTH_S = 1 / 6000;
+
+/**
+ * Normalised autocorrelation at the mains periods (50 and 60 Hz) over the `n` samples
+ * before `end`, of the input smoothed over SMOOTH_S. Returns the mains frequency whose
+ * correlation is at least HUM_CORRELATION, or null. `sample(i)` reads sample i.
+ */
+export function mainsHum(
+  sample: (i: number) => number,
+  end: number,
+  n: number,
+  sampleRate: number,
+): 50 | 60 | null {
+  const box = Math.max(1, Math.round(SMOOTH_S * sampleRate));
+  for (const mains of [50, 60] as const) {
+    const lag = Math.round(sampleRate / mains);
+    if (end - n - lag - box < 0) continue;
+    // Running sums of the last `box` samples at i and at i - lag.
+    let sa = 0;
+    let sb = 0;
+    for (let k = 0; k < box; k++) {
+      sa += sample(end - n - k);
+      sb += sample(end - n - lag - k);
+    }
+    let xy = 0;
+    let xx = 0;
+    let yy = 0;
+    for (let i = end - n + 1; i <= end; i++) {
+      sa += sample(i) - sample(i - box);
+      sb += sample(i - lag) - sample(i - lag - box);
+      xy += sa * sb;
+      xx += sa * sa;
+      yy += sb * sb;
+    }
+    if (xx > 1e-14 * box * box && xy / Math.sqrt(xx * yy + 1e-30) >= HUM_CORRELATION) return mains;
+  }
+  return null;
+}
 
 export class HumWatch {
   private readonly sampleRate: number;
@@ -33,7 +79,8 @@ export class HumWatch {
     for (let i = 0; i < x.length; i++) {
       this.ring[this.written % n] = x[i]!;
       this.written++;
-      if (++this.sinceCheck >= CHECK_S * this.sampleRate) {
+      const every = this.written < this.sampleRate ? FIRST_CHECK_S : CHECK_S;
+      if (++this.sinceCheck >= every * this.sampleRate) {
         this.sinceCheck = 0;
         this.check();
       }
@@ -42,23 +89,11 @@ export class HumWatch {
 
   private check(): void {
     const n = this.ring.length;
-    if (this.written < WINDOW + this.sampleRate / 50) return;
-    for (const mains of [50, 60]) {
-      const lag = Math.round(this.sampleRate / mains);
-      let xy = 0;
-      let xx = 0;
-      let yy = 0;
-      for (let i = this.written - WINDOW; i < this.written; i++) {
-        const a = this.ring[i % n]!;
-        const b = this.ring[(i - lag) % n]!;
-        xy += a * b;
-        xx += a * a;
-        yy += b * b;
-      }
-      if (xx > 1e-14 && xy / Math.sqrt(xx * yy + 1e-30) >= HUM_CORRELATION) {
-        this.found = { hz: mains, at: this.written };
-        return;
-      }
+    if (this.written < WINDOW + this.sampleRate / 50 + 64) return;
+    const mains = mainsHum((i) => this.ring[i % n]!, this.written - 1, WINDOW, this.sampleRate);
+    if (mains) {
+      this.found = { hz: mains, at: this.written };
+      return;
     }
     if (this.found && this.written - this.found.at > REMEMBER_S * this.sampleRate)
       this.found = null;

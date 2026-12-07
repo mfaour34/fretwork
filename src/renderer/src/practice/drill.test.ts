@@ -183,6 +183,21 @@ describe('the drill state machine', () => {
     expect(target(s)).toBe('D');
   });
 
+  it('on the beat, a strum just before the change counts for the chord it was played for (validation round 2)', () => {
+    let s = initialDrill(['A', 'D'], 'beat');
+    while (currentStep(s).stage !== 'changes') s = drillReducer(s, { type: 'skip' });
+    for (let b = 0; b < 4; b++) s = drillReducer(s, { type: 'beat', time: 20 + b });
+    expect(target(s)).toBe('D');
+    // The last A of the bar, played at 22.8 s, is judged (against A) after the change.
+    s = drillReducer(s, { type: 'strum', result: strum('A', 'clean'), time: 22.8 });
+    expect(s.session.counts.A).toEqual({ strums: 1, clean: 1 });
+    expect(s.streak).toBe(1);
+    expect(target(s)).toBe('D');
+    // A result for A played after the change is stale: ignored.
+    s = drillReducer(s, { type: 'strum', result: strum('A', 'clean'), time: 23.2 });
+    expect(s.session.counts.A).toEqual({ strums: 1, clean: 1 });
+  });
+
   it('mix goes round the set until the player is done; skip names what comes next', () => {
     let s = initialDrill(['A', 'D', 'E']);
     expect(skipLabel(s)).toBe('strumming A');
