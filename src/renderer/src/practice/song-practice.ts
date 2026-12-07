@@ -154,7 +154,9 @@ export function problemFeedback(p: Problem): Feedback {
     case 'note':
       return {
         title: 'Not heard yet',
-        text: `Pick ${noteWords(p.string, p.fret)} again. Press just behind the fret.`,
+        text: p.fret
+          ? `Pick ${noteWords(p.string, p.fret)} again. Press just behind the fret.`
+          : `Pick ${noteWords(p.string, p.fret)} again, a little harder, and let it ring.`,
         tone: 'fault',
         icon: '?',
       };

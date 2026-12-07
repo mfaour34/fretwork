@@ -10,7 +10,6 @@ import {
   type Problem,
   type SongStep,
   type StepResult,
-  noteWords,
   scored,
 } from './song-practice';
 
@@ -177,7 +176,7 @@ export function coachingTip(s: SongSession, results: readonly StepResult[]): Tip
     case 'note':
       return {
         title: `${stringName(p.string).replace(/^the/, 'The')} is often not heard`,
-        text: `For notes like ${noteWords(p.string, s.steps.find((st) => st.event.notes[0]?.string === p.string)?.event.notes[0]?.fret ?? 0)}, pick a little harder and press just behind the fret.`,
+        text: 'Pick those notes a little harder, and for fretted ones press just behind the fret.',
       };
     case 'chord-string':
       return {

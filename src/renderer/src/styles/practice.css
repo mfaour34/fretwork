@@ -34,8 +34,11 @@
   padding: 0 20px;
   border-radius: 12px;
   border: 2px solid var(--color-amber);
+  background: transparent;
   color: var(--color-amber-soft);
+  font: inherit;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .outline-button--plain {
