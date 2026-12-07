@@ -151,6 +151,30 @@ describe('calibration', () => {
     if (!r.ok) expect(r.reason).toBe('unclear');
   });
 
+  // M2 final validation: an amp-like delay with the first scored pluck missed was refused as
+  // "unclear" because 30 ms + one beat fitted as well, though that is out of range.
+  it.each([30, 80])('accepts a %i ms run whose first pluck is missing', (latency) => {
+    const clicks = clickTimes(1);
+    const jitter = [null, -4, 9, -7, 2, -10, 5, -1];
+    const onsets = jitter.flatMap((j, i) =>
+      j === null ? [] : [clicks[COUNT_IN_CLICKS + i]! + (latency + j) / 1000],
+    );
+    const r = calibrate(onsets, clicks, { maxJitterMs: 25 });
+    expect(r.ok).toBe(true);
+    if (r.ok)
+      expect(Math.abs(r.latencyMs - (latency + mean([-4, 9, -7, 2, -10, 5, -1])))).toBeLessThan(
+        0.01,
+      );
+  });
+
+  it('accepts 480 ms with the last pluck missing (one beat earlier would be negative and out of range)', () => {
+    const clicks = clickTimes(1);
+    const jitter = [6, -4, 9, -7, 2, -10, 5];
+    const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (480 + j) / 1000);
+    const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
+    expect(r.ok).toBe(true);
+  });
+
   it('still accepts a normal run with the last pluck missing', () => {
     const clicks = clickTimes(1);
     const jitter = [6, -4, 9, -7, 2, -10, 5];

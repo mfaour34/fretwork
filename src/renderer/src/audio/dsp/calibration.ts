@@ -66,6 +66,12 @@ export function lagIsAmbiguous(
   const beat = clicks[1]! - clicks[0]!;
   for (const other of [lag - beat, lag + beat]) {
     if (other < LAG_MIN_S - LAG_TOLERANCE_S || other > LAG_MAX_S + LAG_TOLERANCE_S) continue;
+    // A plausible (non-negative) best lag only competes with alternatives that could be
+    // saved. Otherwise an amp at 30 ms with its first pluck missed looks "unclear" against
+    // 30 + one beat, which is out of range anyway. A negative best lag keeps the check: it
+    // may really be a delay of most of a beat seen one click early.
+    const otherMs = other * 1000;
+    if (lag >= 0 && (otherMs < LATENCY_RANGE_MS.min || otherMs > LATENCY_RANGE_MS.max)) continue;
     let most = 0;
     for (let d = -LAG_TOLERANCE_S; d <= LAG_TOLERANCE_S; d += 0.005) {
       most = Math.max(most, lagCount(times, targets, other + d));
