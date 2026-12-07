@@ -88,7 +88,7 @@ export type DrillAction =
 
 export type StrumLikeResult = Pick<
   StrumResult,
-  'verdict' | 'faultString' | 'soundsLike' | 'driven' | 'strings' | 'pitch' | 'chord'
+  'verdict' | 'faultString' | 'soundsLike' | 'driven' | 'strings' | 'pitch' | 'chord' | 'single'
 >;
 
 /** The steps for a set: string check and hold per chord, then pairs, then the mix. */
@@ -320,6 +320,8 @@ function onStrum(
   const st = currentStep(s);
   const chord = target(s);
   if (r.chord !== chord) return s; // judged against a chord that is no longer the target
+  // A single note is only for the string check.
+  if (r.single && st.stage !== 'string-check') return s;
   if (st.stage === 'string-check') {
     const checked = stringCheck(s, r);
     return stepDone(checked) ? enterStep(checked, checked.step + 1, time) : checked;

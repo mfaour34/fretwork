@@ -70,6 +70,48 @@ describe('one-minute changes', () => {
     expect(after).toEqual(s);
   });
 
+  it('a missed strum of the next chord is counted back when the other chord rings (validation round 1)', () => {
+    const like = (expected: ChordName, heard: ChordName): StrumLikeResult => ({
+      ...strum(expected, 'sounds-like'),
+      soundsLike: heard,
+    });
+    let s = go(
+      initialOneMinute(['A', 'D']),
+      { type: 'start', time: 0 },
+      { type: 'strum', result: strum('A'), time: 1 },
+    );
+    // D was played but not heard at all; then A rings while D is expected.
+    s = go(s, { type: 'strum', result: like('D', 'A'), time: 3 });
+    expect(s.count).toBe(2);
+    expect(nextChord(s)).toBe('D');
+    s = go(
+      s,
+      { type: 'strum', result: strum('D'), time: 4 },
+      { type: 'strum', result: strum('A'), time: 5 },
+    );
+    expect(s.count).toBe(4);
+  });
+
+  it('no resync for a quick re-strum of the same chord, or after an unclean try', () => {
+    const like = { ...strum('D', 'sounds-like'), soundsLike: 'A' };
+    let s = go(
+      initialOneMinute(['A', 'D']),
+      { type: 'start', time: 0 },
+      { type: 'strum', result: strum('A'), time: 1 },
+    );
+    s = go(s, { type: 'strum', result: like, time: 1.5 });
+    expect(s.count).toBe(0);
+    s = go(
+      s,
+      { type: 'strum', result: strum('D', 'not-heard'), time: 3 },
+      { type: 'strum', result: like, time: 4 },
+    );
+    expect(s.count).toBe(0);
+    expect(go(s, { type: 'strum', result: { ...strum('D'), single: true }, time: 5 }).count).toBe(
+      0,
+    );
+  });
+
   it('strums before the start set the first chord without counting', () => {
     let s = go(initialOneMinute(['G', 'C']), { type: 'strum', result: strum('G'), time: 1 });
     expect(s.count).toBe(0);

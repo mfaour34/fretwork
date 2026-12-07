@@ -4,7 +4,7 @@
 // The bundled lessons (plan 9.6) are our own alphaTex arrangements of public-domain tunes,
 // in lessons/*.atex; M4 plays them.
 
-import type { ChordName } from './chords';
+import { CHORD_PATH, type ChordName } from './chords';
 
 export interface SongInfo {
   id: string;
@@ -132,18 +132,26 @@ export interface SongStatus {
   needs: ChordName[];
 }
 
-/** Each song, unlocked when every chord it needs is mastered. Unlocked songs first. */
+/** How far along the chord path a song's chords go (the stage it belongs to). */
+export function songStage(song: SongInfo): number {
+  return Math.max(...song.chords.map((c) => CHORD_PATH.indexOf(c)));
+}
+
+/**
+ * Each song, unlocked when every chord it needs is mastered. Ranked by how many chords
+ * the player still has to master, then by the earliest stage on the chord path (so A-D
+ * songs come before C-G ones for a new player), then the catalogue order.
+ */
 export function songsForPlayer(mastered: ReadonlySet<string>): SongStatus[] {
-  const list = SONGS.map((song) => {
+  return SONGS.map((song, i) => {
     const needs = song.chords.filter((c) => !mastered.has(c));
-    return { song, unlocked: needs.length === 0, needs };
-  });
-  // Unlocked first, then the ones closest to unlocking; otherwise the catalogue order.
-  return list
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => {
-      if (a.s.unlocked !== b.s.unlocked) return a.s.unlocked ? -1 : 1;
-      return a.s.needs.length - b.s.needs.length || a.i - b.i;
-    })
+    return { s: { song, unlocked: needs.length === 0, needs }, i };
+  })
+    .sort(
+      (a, b) =>
+        a.s.needs.length - b.s.needs.length ||
+        songStage(a.s.song) - songStage(b.s.song) ||
+        a.i - b.i,
+    )
     .map(({ s }) => s);
 }

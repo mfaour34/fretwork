@@ -7,7 +7,15 @@ import type { StrumResult } from '../renderer/src/audio/dsp/chord-tracker';
 import { Detector } from '../renderer/src/audio/dsp/detector';
 import { CHORDS, type ChordName } from '../renderer/src/music/chords';
 import { targetFor } from '../renderer/src/music/targets';
-import { type InputKind, type StrumSpec, asInput, renderStrums, rng } from './guitar-synth';
+import {
+  type InputKind,
+  type InputOptions,
+  type StrumSpec,
+  type SynthVariant,
+  asInput,
+  renderStrums,
+  rng,
+} from './guitar-synth';
 
 export type Fault = 'clean' | 'missing' | 'extra' | 'wrong';
 
@@ -82,6 +90,11 @@ export interface SynthOptions {
   spreadMs?: [number, number];
   pick?: boolean;
   detuneCents?: number;
+  variant?: SynthVariant;
+  /** Hum and room noise (guitar-synth.ts InputOptions). */
+  noise?: Omit<InputOptions, 'seed'>;
+  /** Strum direction for strum k (default: every third strum is up). */
+  direction?: (k: number) => 'up' | 'down';
 }
 
 /** The fretting for a take: the chord, with the fault applied. */
@@ -115,6 +128,9 @@ export function synthTake(
     spreadMs = [8, 20],
     pick = true,
     detuneCents = 8,
+    variant = 'even',
+    noise = {},
+    direction: dir = (k) => (k % 3 === 2 ? 'up' : 'down'),
   }: SynthOptions = {},
   sr = 48000,
 ): { x: Float32Array; times: number[] } {
@@ -125,7 +141,7 @@ export function synthTake(
   let t = 0.6;
   for (let k = 0; k < strums; k++) {
     const spread = spreadMs[0] + random() * (spreadMs[1] - spreadMs[0]);
-    const direction = k % 3 === 2 ? 'up' : 'down';
+    const direction = dir(k);
     specs.push({
       atS: t,
       frets,
@@ -140,8 +156,8 @@ export function synthTake(
     times.push(t);
     t += gapS + (random() * 2 - 1) * 0.2;
   }
-  const dry = renderStrums(t + 0.8, sr, specs);
-  return { x: asInput(dry, sr, input, seed), times };
+  const dry = renderStrums(t + 0.8, sr, specs, variant);
+  return { x: asInput(dry, sr, input, { seed, ...noise }), times };
 }
 
 /** Every labelled take for one chord: clean, each played string missing, each muted string extra, each neighbour. */

@@ -29,10 +29,20 @@ describe('songs you can play now', () => {
     expect(none.every((s) => !s.unlocked)).toBe(true);
     const ade = songsForPlayer(new Set(['A', 'D', 'E']));
     const unlocked = ade.filter((s) => s.unlocked).map((s) => s.song.id);
-    expect(unlocked).toEqual(['three-little-birds', 'feelin-alright', 'wild-thing', 'hound-dog']);
+    // Fewest chords first, then the earliest stage on the path.
+    expect(unlocked).toEqual(['feelin-alright', 'three-little-birds', 'wild-thing', 'hound-dog']);
     expect(ade.slice(0, 4).every((s) => s.unlocked)).toBe(true);
     const louie = ade.find((s) => s.song.id === 'louie-louie')!;
     expect(louie.needs).toEqual(['Em']);
+  });
+});
+
+describe('the first song for a new player', () => {
+  it('is an A-D song, not a C-G one (validation round 1)', () => {
+    const first = songsForPlayer(new Set())[0]!;
+    expect(first.song.id).toBe('feelin-alright');
+    const withAD = songsForPlayer(new Set(['A', 'D']))[0]!;
+    expect(withAD).toMatchObject({ unlocked: true, song: { id: 'feelin-alright' } });
   });
 });
 

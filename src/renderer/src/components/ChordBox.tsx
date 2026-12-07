@@ -14,7 +14,7 @@ export interface ChordBoxProps {
   strings?: readonly StringView[];
   /** A finger to highlight (the anchor or guide finger for changes). */
   guideFinger?: number | null;
-  size?: 'large' | 'medium';
+  size?: 'large' | 'medium' | 'small';
   /** Extra words for the label read aloud. */
   note?: string;
 }
@@ -65,9 +65,10 @@ export function ChordBox({
       width={width}
       height={height}
       viewBox={`-4 ${large ? -4 : -14} ${width + 8} ${height + (large ? 8 : 18)}`}
-      role="img"
-      aria-label={label}
-      data-testid="chord-box"
+      role={size === 'small' ? undefined : 'img'}
+      aria-label={size === 'small' ? undefined : label}
+      aria-hidden={size === 'small' ? true : undefined}
+      data-testid={size === 'small' ? undefined : 'chord-box'}
     >
       {/* Fret numbers on the left (large only) */}
       {large &&

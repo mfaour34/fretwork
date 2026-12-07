@@ -38,6 +38,11 @@ function right(s: StrumScore): boolean {
   if ((r.verdict === 'clean') !== (s.label.fault === 'clean')) return false;
   if (s.label.fault === 'missing')
     return r.verdict === 'not-heard' && r.faultString === s.label.string;
+  // An extra string must be named (validation round 1: "C major 7" for C with the low E
+  // ringing counted as right before); another chord must be named too.
+  if (s.label.fault === 'extra') return r.verdict === 'extra' && r.faultString === s.label.string;
+  if (s.label.fault === 'wrong')
+    return r.verdict === 'sounds-like' && r.soundsLike === s.label.playedName;
   return true;
 }
 

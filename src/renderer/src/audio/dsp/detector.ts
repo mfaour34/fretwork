@@ -7,6 +7,7 @@ import { type Onset, OnsetDetector, type OnsetProfile } from './onsets';
 import { FRAME_SIZE, type PitchReading, PitchTracker } from './pitch';
 import { type StopTail, StopTailDetector } from './stop-tail';
 import { TransientDetector } from './transients';
+import { HumComb, HumWatch } from './hum';
 import { type ChordTarget, ChordTracker, type StrumResult } from './chord-tracker';
 
 /** Analysis hop: 512 samples (plan 2: 2048-sample frames, hop 512). */
@@ -81,6 +82,8 @@ export class Detector {
   private floor!: NoiseFloor;
   private chordTarget: ChordTargetOptions | null = null;
   private chords: ChordTracker | null = null;
+  private hum!: HumWatch;
+  private humComb: { hz: number; comb: HumComb } | null = null;
   private readonly hop = new Float32Array(HOP);
   private hopFill = 0;
   private readonly frameRing = new Float32Array(FRAME_SIZE);
@@ -109,6 +112,8 @@ export class Detector {
   }
 
   private reset(): void {
+    this.hum = new HumWatch(this.sampleRate);
+    this.humComb = null;
     const hopsPerSecond = this.sampleRate / HOP;
     this.onsets = new OnsetDetector(this.sampleRate, { profile: this.onsetProfile });
     this.transients = new TransientDetector(this.sampleRate);
@@ -167,9 +172,18 @@ export class Detector {
   private feed(x: Float32Array, startFrame: number, events: DetectorEvent[]): void {
     if (this.nextFrame === null) this.nextFrame = startFrame;
     this.chords?.pushSamples(x, startFrame);
+    // A mains hum is cancelled before onset detection, so plucks just above a loud hum are
+    // still found (M2 carry-forward); the chord tracker masks its harmonics.
+    this.hum.push(x);
+    const humHz = this.hum.hz;
+    this.chords?.setHum(humHz);
+    if (humHz && this.humComb?.hz !== humHz) {
+      this.humComb = { hz: humHz, comb: new HumComb(Math.round(this.sampleRate / humHz)) };
+    }
+    const onsetInput = humHz && this.humComb ? this.humComb.comb.run(x) : x;
     for (const frame of this.transients.push(x, startFrame))
       events.push({ type: 'transient', frame });
-    for (const onset of this.onsets.push(x, startFrame)) {
+    for (const onset of this.onsets.push(onsetInput, startFrame)) {
       events.push({ type: 'onset', ...onset });
       this.chords?.onset(onset.frame);
       this.floor.noteAttack(onset.frame / this.sampleRate);

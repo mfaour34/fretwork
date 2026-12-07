@@ -271,7 +271,7 @@ test('the chord drill and one-minute changes render without audio', async () => 
   await expect(page.getByText("The app can't hear your guitar yet.")).toBeVisible();
   await expect(page.getByTestId('chord-lane')).toHaveAttribute(
     'aria-label',
-    /Now: A, frets x 0 2 2 2 0/,
+    'Chord lane. Now: A. Coming up: A, A, A.',
   );
   await expect(page.getByTestId('chord-box')).toHaveAttribute(
     'aria-label',

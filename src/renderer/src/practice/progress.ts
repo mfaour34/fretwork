@@ -268,3 +268,29 @@ export function todaysPlan(doc: ChordProgressDoc): TodaysPlan {
   const song = songs.find((s) => s.unlocked) ?? songs[0] ?? null;
   return { weakest, pair, set, title, song };
 }
+
+/**
+ * What a session added since `saved` (an earlier copy of it): so the drill can save as it
+ * goes without counting anything twice.
+ */
+export function sessionDelta(now: SessionStrums, saved: SessionStrums): SessionStrums {
+  const counts: SessionStrums['counts'] = {};
+  for (const [name, c] of Object.entries(now.counts) as [
+    ChordName,
+    { strums: number; clean: number },
+  ][]) {
+    const old = saved.counts[name] ?? { strums: 0, clean: 0 };
+    if (c.strums > old.strums)
+      counts[name] = { strums: c.strums - old.strums, clean: c.clean - old.clean };
+  }
+  const changes: Record<string, number[]> = {};
+  for (const [key, list] of Object.entries(now.changes)) {
+    const done = saved.changes[key]?.length ?? 0;
+    if (list.length > done) changes[key] = list.slice(done);
+  }
+  return { counts, changes };
+}
+
+export function sessionIsEmpty(s: SessionStrums): boolean {
+  return !Object.keys(s.counts).length && !Object.keys(s.changes).length;
+}

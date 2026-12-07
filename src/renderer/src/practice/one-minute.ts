@@ -6,6 +6,8 @@ import type { ChordName } from '../music/chords';
 import type { StrumLikeResult } from './drill';
 
 export const MINUTE_S = 60;
+/** A change there and back takes at least this long (s): a quicker repeat is a re-strum. */
+const MISSED_CHANGE_S = 1;
 
 export interface OneMinuteState {
   pair: [ChordName, ChordName];
@@ -14,6 +16,9 @@ export interface OneMinuteState {
   count: number;
   /** The last chord that rang clean, or null before the first. */
   lastClean: ChordName | null;
+  /** When it rang (s), and how many strums were judged since. */
+  lastCleanAt: number | null;
+  judgedSince: number;
   phase: 'ready' | 'running' | 'paused' | 'finished';
   /** Seconds counted before the current run started (pauses). */
   elapsedBefore: number;
@@ -37,6 +42,8 @@ export function initialOneMinute(pair: [ChordName, ChordName]): OneMinuteState {
     next: 0,
     count: 0,
     lastClean: null,
+    lastCleanAt: null,
+    judgedSince: 0,
     phase: 'ready',
     elapsedBefore: 0,
     runningSince: null,
@@ -84,12 +91,37 @@ export function oneMinuteReducer(s: OneMinuteState, a: OneMinuteAction): OneMinu
       // Strums before the start count too: the first clean chord sets where the player is.
       if (s.phase === 'finished' || s.phase === 'paused') return s;
       const r = a.result;
-      if (r.verdict !== 'clean' || r.chord !== nextChord(s)) return s;
+      if (r.single) return s;
+      const other = s.pair[s.next === 0 ? 1 : 0];
+      // Back in step (validation round 1: one missed strum used to cost two changes). The
+      // strum was judged against the chord to play next, but rang clean as the other one.
+      // If nothing was heard in between, and there was time for a change and back, the
+      // strum of the next chord was missed: count it, and this change back.
+      if (r.verdict === 'sounds-like' && r.soundsLike === other && r.chord === nextChord(s)) {
+        const missed =
+          s.phase === 'running' &&
+          s.lastClean === other &&
+          s.judgedSince === 0 &&
+          s.lastCleanAt !== null &&
+          a.time - s.lastCleanAt >= MISSED_CHANGE_S;
+        return {
+          ...s,
+          count: s.count + (missed ? 2 : 0),
+          lastClean: other,
+          lastCleanAt: a.time,
+          judgedSince: 0,
+        };
+      }
+      if (r.verdict !== 'clean' || r.chord !== nextChord(s)) {
+        return r.verdict === 'unsure' ? s : { ...s, judgedSince: s.judgedSince + 1 };
+      }
       const counted = s.phase === 'running' && s.lastClean !== null && s.lastClean !== r.chord;
       return {
         ...s,
         count: s.count + (counted ? 1 : 0),
         lastClean: r.chord as ChordName,
+        lastCleanAt: a.time,
+        judgedSince: 0,
         next: s.next === 0 ? 1 : 0,
       };
     }

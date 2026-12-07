@@ -18,6 +18,7 @@ import { parseSet, setParam } from '../music/sets';
 import { targetFor } from '../music/targets';
 import { TuningWatch, tuningHint } from '../music/tuning';
 import {
+  BEATS_PER_BAR,
   type MoveOn,
   SPEEDS,
   STAGES,
@@ -32,9 +33,20 @@ import {
   skipLabel,
   target,
 } from '../practice/drill';
-import { normaliseProgress, recordSession, todaysPlan } from '../practice/progress';
+import {
+  type SessionStrums,
+  emptySession,
+  normaliseProgress,
+  recordSession,
+  sessionDelta,
+  sessionIsEmpty,
+  todaysPlan,
+} from '../practice/progress';
 import { updateProgress } from '../practice/useProgress';
 import { inputSampleRate, useStrums } from '../practice/useStrums';
+
+/** The drill saves this long after the last judged strum. */
+const SAVE_AFTER_MS = 2000;
 
 function chosenSet() {
   return parseSet(hashParams(window.location.hash).get('set'));
@@ -49,6 +61,7 @@ export function ChordDrillScreen() {
   );
   const [speed, setSpeed] = useState<Speed>(0.5);
   const [tuningLine, setTuningLine] = useState<string | null>(null);
+  const [beat, setBeat] = useState<number | null>(null);
   const tuning = useRef(new TuningWatch());
   const metronome = useRef<Metronome | null>(null);
   const profileAtStart = useRef(profile?.id ?? null);
@@ -82,22 +95,34 @@ export function ChordDrillScreen() {
   const { past, next } = lane(state);
   const chordTarget = useMemo(() => targetFor(now, state.set), [now, state.set]);
 
-  // Save the session's strums to the player's progress when leaving.
+  // Save the session's strums to the player's progress as it goes (a couple of seconds
+  // after the last change) and when leaving, so closing the window loses nothing. Only
+  // what was added since the last save is written.
   useEffect(() => {
     profileAtStart.current ??= profile?.id ?? null;
   }, [profile]);
-  useEffect(
-    () => () => {
-      const id = profileAtStart.current;
-      const session = latest.current.session;
-      if (!id || (!Object.keys(session.counts).length && !Object.keys(session.changes).length))
-        return;
-      void updateProgress(id, (doc) => recordSession(doc, session)).catch((e: unknown) =>
-        console.error('[drill] could not save progress', e),
-      );
-    },
-    [],
-  );
+  const saved = useRef<SessionStrums>(emptySession());
+  const save = useCallback(() => {
+    const id = profileAtStart.current;
+    const session = latest.current.session;
+    const delta = sessionDelta(session, saved.current);
+    if (!id || sessionIsEmpty(delta)) return;
+    saved.current = session;
+    void updateProgress(id, (doc) => recordSession(doc, delta)).catch((e: unknown) =>
+      console.error('[drill] could not save progress', e),
+    );
+  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(save, SAVE_AFTER_MS);
+    return () => window.clearTimeout(t);
+  }, [state.session, save]);
+  useEffect(() => {
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      save();
+    };
+  }, [save]);
 
   const onStrum = useCallback((strum: StrumResult) => {
     const rate = inputSampleRate();
@@ -122,7 +147,10 @@ export function ChordDrillScreen() {
     if (!clicking) return;
     const m = new Metronome();
     metronome.current = m;
-    const off = m.onBeat(({ time }) => dispatch({ type: 'beat', time }));
+    const off = m.onBeat(({ time, index }) => {
+      setBeat(index);
+      dispatch({ type: 'beat', time });
+    });
     void m.start(bpmFor(speed));
     return () => {
       off();
@@ -139,7 +167,6 @@ export function ChordDrillScreen() {
   const stageIdx = STAGES.indexOf(step.stage);
   const fb = state.feedback;
   const guide = step.stage === 'changes' ? guideFinger(step.chords[0]!, step.chords[1]!) : null;
-  const lastMiss = state.strings.findIndex((v) => v === 'miss');
   const isClean = fb?.tone === 'clean' && step.stage !== 'string-check';
   const base = baseFret(CHORDS[now].frets);
   const ready = status.phase === 'ready';
@@ -177,8 +204,9 @@ export function ChordDrillScreen() {
         past={past}
         now={now}
         next={next}
-        missString={lastMiss >= 0 ? lastMiss : null}
         clean={isClean}
+        beat={clicking ? beat : null}
+        beatsPerBar={BEATS_PER_BAR}
       />
 
       <main className="drill__main">

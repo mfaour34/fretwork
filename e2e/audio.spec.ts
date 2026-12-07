@@ -207,8 +207,10 @@ test('the hidden test-takes screen saves a labelled WAV and a manifest', async (
   page.on('pageerror', (e) => errors.push(e.message));
   await expect(page.getByTestId('ready-pill')).toHaveText('Ready · Mic', { timeout: 15_000 });
 
+  // Hidden: only Ctrl+Shift+R opens it.
   await page.evaluate(() => (window.location.hash = '#/results'));
-  await page.getByRole('link', { name: /Record test takes/ }).click();
+  await expect(page.getByRole('link', { name: /Record test takes/ })).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+R');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Record test takes');
   await page.getByRole('button', { name: 'Start a set of takes' }).click();
   await expect(page.getByText('Take 1 of 33')).toBeVisible();

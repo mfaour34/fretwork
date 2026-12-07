@@ -365,132 +365,64 @@
 }
 
 .lane-wrap {
-  padding: var(--space-7) var(--space-6) var(--space-2);
+  padding: var(--space-6) var(--space-6) var(--space-2);
 }
 
+/* One row of chord names, no string lines (the players can't read tab). */
 .lane {
-  position: relative;
-  height: 230px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 150px;
+  padding: var(--space-4) var(--space-8);
   border-radius: 18px;
   background: var(--color-surface-sunken);
   border: 1px solid var(--color-line);
-  overflow: hidden;
-}
-
-.lane__string {
-  position: absolute;
-  left: 0;
-  right: 0;
-  background: var(--color-line-muted);
-}
-
-.lane__string-name {
-  position: absolute;
-  left: 10px;
-  font-size: 12px;
-  color: var(--color-dim);
-}
-
-.lane__now-line {
-  position: absolute;
-  left: 24%;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  margin-left: -1px;
-  background: var(--color-amber);
-}
-
-.lane__name {
-  position: absolute;
-  top: 8px;
-  width: 60px;
-  margin-left: -30px;
-  text-align: center;
   font-family: var(--font-display);
-  font-size: var(--text-2xl);
   font-weight: 600;
-  color: var(--color-muted);
 }
 
-.lane__name[data-when='now'] {
+.lane__past {
+  min-width: 64px;
+  font-size: 28px;
+  color: #7fa9b3;
+  opacity: 0.8;
+}
+
+.lane__now {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 150px;
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--color-amber);
+  background: var(--color-amber-ground);
+}
+
+.lane__now[data-clean='true'] {
+  border-color: var(--color-cyan);
+  background: var(--color-cyan-ground);
+}
+
+.lane__now-name {
+  position: relative;
+  font-size: 64px;
+  line-height: 1;
   color: var(--color-amber-soft);
 }
 
-.lane__name[data-when='past'] {
-  color: #7fa9b3;
-}
-
-.lane__bar {
-  position: absolute;
-  width: 10px;
-  margin-left: -5px;
-  border-radius: 5px;
-  background: var(--color-line-strong);
-}
-
-.lane__bar[data-when='now'] {
-  background: var(--color-amber-line);
-}
-
-.lane__bar[data-when='past'] {
-  background: var(--color-cyan-line);
-}
-
-.lane__mark {
-  position: absolute;
-  width: 32px;
-  height: 26px;
-  margin: -13px 0 0 -16px;
-  border-radius: 7px;
-  border: 2px solid var(--color-line-faint);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lane__mark[data-state='muted'] {
-  background: transparent;
-  border-color: transparent;
-  color: var(--color-dim);
-}
-
-.lane__mark[data-state='past'] {
-  background: var(--color-cyan-line);
-  border-color: var(--color-cyan);
+.lane__now[data-clean='true'] .lane__now-name {
   color: var(--color-cyan-text);
-}
-
-.lane__mark[data-state='now'] {
-  background: var(--color-amber);
-  border-color: var(--color-amber);
-  color: var(--color-on-amber);
-}
-
-.lane__mark[data-state='clean'] {
-  background: var(--color-cyan);
-  border-color: var(--color-cyan);
-  color: #0e2a30;
-}
-
-.lane__mark[data-state='miss'] {
-  background: var(--color-ground);
-  border-color: var(--color-rose);
-  color: var(--color-rose-soft);
 }
 
 .lane__clean {
   position: absolute;
-  left: 24%;
-  top: 14px;
+  top: -6px;
+  right: -36px;
   width: 30px;
   height: 30px;
-  margin-left: 24px;
   border-radius: 50%;
   background: var(--color-cyan);
   color: #0e2a30;
@@ -502,6 +434,65 @@
 .lane__clean svg {
   width: 16px;
   height: 16px;
+}
+
+.lane__beats {
+  display: flex;
+  gap: 6px;
+}
+
+.lane__beats span {
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-line-strong);
+  transition: background 0.08s;
+}
+
+.lane__beats span[data-on='true'] {
+  background: var(--color-amber);
+}
+
+.lane__next {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  column-gap: var(--space-4);
+  align-items: center;
+}
+
+.lane__next-label {
+  grid-column: 1;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.lane__next-name {
+  grid-column: 1;
+  font-size: 40px;
+  color: var(--color-text);
+}
+
+.lane__next .chord-box {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.chord-box--small {
+  width: 84px;
+  height: auto;
+}
+
+.lane__later {
+  display: flex;
+  gap: var(--space-5);
+  margin-left: auto;
+  font-size: 28px;
+  color: var(--color-muted);
 }
 
 .drill__main {

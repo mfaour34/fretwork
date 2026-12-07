@@ -3,6 +3,13 @@
 // a decay set per string, a pick-position comb on the excitation), a strum spread across
 // the strings, then an "input": amp over USB (clean, 16-bit), a webcam-like mic (weak
 // fundamentals, hiss: spike 1), or a high-gain preset (tanh drive).
+//
+// Two variants, so the tests don't lean on one synth's strengths:
+// - 'even' (default): bright excitation, a crisp pick click, string levels within ±3 dB;
+// - 'rough' (M3 validation): a darker excitation, a weak dull pick, a pickup-position comb
+//   on the output, and string levels scattered by about ±6 dB.
+// asInput can add mains hum and room noise (pink, shaped by the mic) at a level below the
+// take's peak.
 
 export const OPEN_MIDI = [40, 45, 50, 55, 59, 64];
 
@@ -26,6 +33,8 @@ export interface StrumSpec {
   detuneCents?: readonly number[];
   seed?: number;
 }
+
+export type SynthVariant = 'even' | 'rough';
 
 export type InputKind = 'amp' | 'mic' | 'driven';
 
@@ -52,7 +61,9 @@ function addString(
   amplitude: number,
   random: () => number,
   pick: boolean,
+  variant: SynthVariant,
 ): void {
+  const rough = variant === 'rough';
   // Delay line with the two-point average (half a sample) and an all-pass for the fraction.
   const d = sr / hz - 0.5;
   const n = Math.floor(d - 0.1);
@@ -60,11 +71,15 @@ function addString(
   const c = (1 - frac) / (1 + frac);
   const line = new Float64Array(n);
   // Excitation: smoothed noise with a pick-position comb (about 1/7 of the string).
-  const beta = Math.max(1, Math.round(n * (0.13 + 0.04 * random())));
+  const beta = Math.max(
+    1,
+    Math.round(n * (rough ? 0.08 + 0.12 * random() : 0.13 + 0.04 * random())),
+  );
   let lp = 0;
   const raw = new Float64Array(n);
+  const smooth = rough ? 0.8 : 0.55;
   for (let i = 0; i < raw.length; i++) {
-    lp = 0.55 * lp + 0.45 * (random() * 2 - 1);
+    lp = smooth * lp + (1 - smooth) * (random() * 2 - 1);
     raw[i] = lp;
   }
   let mean = 0;
@@ -88,6 +103,9 @@ function addString(
   let apY = 0;
   const len = line.length;
   const end = Math.min(out.length, stop + Math.round(0.01 * sr));
+  // 'rough': a pickup a little way along the string (a comb on the output).
+  const pickup = new Float64Array(Math.max(1, Math.round((0.12 + 0.14 * random()) * len)));
+  let pi = 0;
   for (let i = start; i < end; i++) {
     const y = line[idx]!;
     const next = line[(idx + 1) % len]!;
@@ -100,10 +118,19 @@ function addString(
     idx = (idx + 1) % len;
     let v = prev * 0.2 + y * 0.8;
     prev = y;
+    if (rough) {
+      const delayed = pickup[pi]!;
+      pickup[pi] = v;
+      pi = (pi + 1) % pickup.length;
+      v -= 0.5 * delayed;
+    }
     if (i >= stop) v *= 1 - (i - stop) / (0.01 * sr); // re-struck or damped: fade out
     out[i] = out[i]! + v;
   }
-  if (pick) addBurst(out, sr, start, amplitude * 0.6, 0.003, random, true);
+  if (pick) {
+    if (rough) addBurst(out, sr, start, amplitude * 0.15, 0.003, random, false);
+    else addBurst(out, sr, start, amplitude * 0.6, 0.003, random, true);
+  }
 }
 
 /** A short noise burst: a pick click (bright) or a damped string's thud (dull). */
@@ -132,6 +159,7 @@ export function renderStrums(
   durationS: number,
   sr: number,
   strums: readonly StrumSpec[],
+  variant: SynthVariant = 'even',
 ): Float32Array {
   const out = new Float32Array(Math.round(durationS * sr));
   // Each string stops ringing when it is struck again.
@@ -150,7 +178,8 @@ export function renderStrums(
   strikes.forEach((st, i) => {
     const random = rng((st.spec.seed ?? 7) * 31 + st.s * 7 + i);
     const start = Math.round(st.at * sr);
-    const amp = (st.spec.amplitude ?? 0.05) * 10 ** (((random() * 2 - 1) * 3) / 20);
+    const scatter = variant === 'rough' ? 6 : 3;
+    const amp = (st.spec.amplitude ?? 0.05) * 10 ** (((random() * 2 - 1) * scatter) / 20);
     if (st.muted) {
       addBurst(out, sr, start, amp * 0.5, 0.012, random, false);
       return;
@@ -160,7 +189,7 @@ export function renderStrums(
     const fret = st.spec.frets[st.s] ?? 0;
     const cents = st.spec.detuneCents?.[st.s] ?? 0;
     const hz = midiToHz(OPEN_MIDI[st.s]! + fret) * 2 ** (cents / 1200);
-    addString(out, sr, start, stop, hz, amp, random, st.spec.pick ?? true);
+    addString(out, sr, start, stop, hz, amp, random, st.spec.pick ?? true, variant);
   });
   return out;
 }
@@ -216,23 +245,79 @@ function scaleTo(x: Float32Array, peakDb: number): void {
   for (let i = 0; i < x.length; i++) x[i] = x[i]! * g;
 }
 
+export interface InputOptions {
+  seed?: number;
+  /** Mains hum (fundamental and harmonics, as the validator's probe), its RMS this far below the peak (dB). */
+  humBelowPeakDb?: number;
+  humHz?: 50 | 60;
+  /** Room noise (pink), this far below the dry peak, before the input's filters (dB). */
+  pinkBelowPeakDb?: number;
+}
+
+/** Adds pink-ish noise (white plus a leaky integrator) at an RMS relative to the peak. */
+function addPink(x: Float32Array, belowPeakDb: number, seed: number): void {
+  const random = rng(seed * 13 + 5);
+  const noise = new Float64Array(x.length);
+  let p = 0;
+  let sum = 0;
+  for (let i = 0; i < x.length; i++) {
+    let u = 0;
+    for (let k = 0; k < 6; k++) u += random();
+    const w = (u - 3) / Math.SQRT1_2;
+    p = 0.97 * p + 0.12 * w;
+    noise[i] = 0.6 * w + p;
+    sum += noise[i]! ** 2;
+  }
+  let peak = 1e-12;
+  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  const g = (peak * 10 ** (-belowPeakDb / 20)) / Math.sqrt(sum / x.length);
+  for (let i = 0; i < x.length; i++) x[i] = x[i]! + g * noise[i]!;
+}
+
+function addHum(x: Float32Array, sr: number, belowPeakDb: number, hz: number): void {
+  let peak = 1e-12;
+  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  const a = peak * 10 ** (-belowPeakDb / 20) * Math.SQRT2;
+  for (let i = 0; i < x.length; i++) {
+    const t = i / sr;
+    x[i] =
+      x[i]! +
+      a *
+        (Math.sin(2 * Math.PI * hz * t) +
+          0.5 * Math.sin(2 * Math.PI * 2 * hz * t + 1) +
+          0.35 * Math.sin(2 * Math.PI * 3 * hz * t + 2) +
+          0.2 * Math.sin(2 * Math.PI * 5 * hz * t));
+  }
+}
+
 /**
  * The dry strings as an input hears them:
  * - amp: USB from a clean preset, peaks near -20 dB, 16-bit, a little hiss (-88 dB);
  * - mic: a webcam mic (spike 1): weak fundamentals on the thick strings (12 dB/oct below
  *   about 180 Hz), hiss at -62 dB;
  * - driven: a high-gain preset (tanh drive, 30x), peaks near -10 dB.
+ * Hum and room noise are optional (InputOptions).
  */
-export function asInput(dry: Float32Array, sr: number, kind: InputKind, seed = 99): Float32Array {
+export function asInput(
+  dry: Float32Array,
+  sr: number,
+  kind: InputKind,
+  options: number | InputOptions = 99,
+): Float32Array {
+  const o: InputOptions = typeof options === 'number' ? { seed: options } : options;
+  const seed = o.seed ?? 99;
   const x = Float32Array.from(dry);
+  if (o.pinkBelowPeakDb !== undefined) addPink(x, o.pinkBelowPeakDb, seed);
   if (kind === 'amp') {
     highPass(x, sr, 70, 1);
     scaleTo(x, -20);
+    if (o.humBelowPeakDb !== undefined) addHum(x, sr, o.humBelowPeakDb, o.humHz ?? 50);
     addNoise(x, -88, seed);
     for (let i = 0; i < x.length; i++) x[i] = Math.round(x[i]! * 32767) / 32767;
   } else if (kind === 'mic') {
     highPass(x, sr, 180, 2);
     scaleTo(x, -22);
+    if (o.humBelowPeakDb !== undefined) addHum(x, sr, o.humBelowPeakDb, o.humHz ?? 50);
     addNoise(x, -62, seed);
   } else {
     highPass(x, sr, 70, 1);

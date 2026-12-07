@@ -136,6 +136,11 @@ describe('the drill state machine', () => {
     expect(currentStep(s)).toEqual({ stage: 'string-check', chords: ['D'] });
   });
 
+  it('single notes count only in the string check', () => {
+    const s = passStringCheck(initialDrill(['A', 'D']));
+    expect(play(s, [{ ...strum('A', 'unsure'), single: true }])).toEqual(s);
+  });
+
   it('strums judged against another chord are ignored', () => {
     const s = passStringCheck(initialDrill(['A', 'D']));
     expect(play(s, [strum('D', 'clean')])).toEqual(s);

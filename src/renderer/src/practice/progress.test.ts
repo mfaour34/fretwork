@@ -3,6 +3,9 @@ import type { ChordProgressDoc } from '../../../shared/store-types';
 import {
   chordState,
   emptyProgress,
+  emptySession,
+  sessionDelta,
+  sessionIsEmpty,
   isUnlocked,
   masteredChords,
   normaliseProgress,
@@ -127,6 +130,29 @@ describe('recording practice', () => {
     });
     expect(doc.pairs).toEqual([]);
     expect(doc.chords.map((c) => c.name)).toEqual(['A']);
+  });
+});
+
+describe('saving as the drill goes', () => {
+  it('writes only what was added since the last save', () => {
+    const first = { counts: { A: { strums: 3, clean: 2 } }, changes: { 'A|D': [900] } };
+    const later = {
+      counts: { A: { strums: 5, clean: 3 }, D: { strums: 1, clean: 1 } },
+      changes: { 'A|D': [900, 1200] },
+    };
+    expect(sessionDelta(first, emptySession())).toEqual(first);
+    expect(sessionDelta(later, first)).toEqual({
+      counts: { A: { strums: 2, clean: 1 }, D: { strums: 1, clean: 1 } },
+      changes: { 'A|D': [1200] },
+    });
+    expect(sessionIsEmpty(sessionDelta(later, later))).toBe(true);
+    // Saving in two steps gives the same totals as one.
+    const twice = recordSession(
+      recordSession(emptyProgress(), first, NOW),
+      sessionDelta(later, first),
+      NOW,
+    );
+    expect(twice.chords.find((c) => c.name === 'A')!.strums).toBe(5);
   });
 });
 
