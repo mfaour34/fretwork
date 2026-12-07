@@ -51,6 +51,14 @@ export interface SongPlay {
   lastPlayedAt: string;
   /** Played to the end. */
   completed?: boolean;
+  /** Best score (0-100, notes played right) in any practice of it (M4). */
+  bestScore?: number;
+  /** The latest score (M4). */
+  lastScore?: number;
+  /** Times practised (M4). */
+  plays?: number;
+  /** The song's title when it was last played, for lists (M4). */
+  title?: string;
 }
 
 /** Documents shared by both players on this PC. */

@@ -5,6 +5,7 @@
 import type { InputProfile } from '../../../shared/model';
 import type { DevicesDoc } from '../../../shared/store-types';
 import type { ChordTarget } from './dsp/chord-tracker';
+import type { NoteTargetSet } from './dsp/note-tracker';
 import type { DetectorEvent } from './dsp/detector';
 import {
   type DeviceRecord,
@@ -109,6 +110,7 @@ export class InputManager {
   private clipUntil = 0;
   private openedAt = 0;
   private chordTarget: ChordTarget | null = null;
+  private noteTargets: NoteTargetSet | null = null;
 
   // ---------------------------------------------------------------- subscriptions
 
@@ -138,6 +140,20 @@ export class InputManager {
   setChordTarget(target: ChordTarget | null): void {
     this.chordTarget = target;
     this.applyChordTarget();
+  }
+
+  /**
+   * Judge single notes against these targets (M4 songs) on whichever input is open, now and
+   * after it is reopened; null stops it. Results arrive as 'note' events through listen().
+   */
+  setNoteTargets(set: NoteTargetSet | null): void {
+    this.noteTargets = set;
+    this.applyNoteTargets();
+  }
+
+  private applyNoteTargets(): void {
+    const kind = this.status.kind === 'mic' ? 'mic' : 'usb-amp';
+    this.pipeline?.setNoteTargets(this.noteTargets ? { ...this.noteTargets, kind } : null);
   }
 
   private applyChordTarget(): void {
@@ -294,6 +310,7 @@ export class InputManager {
       processingOn: pipeline.processingOn,
     });
     this.applyChordTarget();
+    this.applyNoteTargets();
     return true;
   }
 

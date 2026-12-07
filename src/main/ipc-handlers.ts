@@ -4,7 +4,9 @@
 
 import { IPC } from '../shared/ipc';
 import { isGlobalDocKey, isProfileDocKey, isProfileId } from '../shared/store-types';
+import { type BackupDialogs, NO_BACKUP_DIALOGS, runBackupExport, runBackupImport } from './backup';
 import { type AppLocation, isAppUrl } from './permissions';
+import { type PickSongFile, deleteSong, importSong, listSongs, readSong } from './songs';
 import type { Store } from './store/store';
 import { saveTakeWav, saveTakesManifest, takesFolder } from './takes';
 
@@ -35,6 +37,10 @@ export function createIpcHandlers(
   store: Store,
   location: AppLocation,
   appVersion: () => string,
+  /** Opens the song file dialog (M4); ipc.ts passes Electron's dialog. */
+  pickSongFile: PickSongFile = () => Promise.resolve(null),
+  /** The backup save/open dialogs (M5); ipc.ts passes Electron's dialog. */
+  backupDialogs: BackupDialogs = NO_BACKUP_DIALOGS,
 ): Record<string, Handler> {
   const table: Record<string, (...args: unknown[]) => unknown> = {
     [IPC.appVersion]: () => appVersion(),
@@ -70,6 +76,20 @@ export function createIpcHandlers(
     [IPC.takesSaveWav]: (session, file, data) => saveTakeWav(store.root, session, file, data),
     [IPC.takesSaveManifest]: (session, manifest) =>
       saveTakesManifest(store.root, session, manifest),
+
+    // songs.ts checks the player and the song id.
+    [IPC.songsImport]: (profileId) => importSong(store.root, profileId, pickSongFile),
+    [IPC.songsList]: (profileId) => listSongs(store.root, profileId),
+    [IPC.songsRead]: (profileId, id) => readSong(store.root, profileId, id),
+    [IPC.songsDelete]: (profileId, id) => deleteSong(store.root, profileId, id),
+
+    // backup.ts checks the chosen file before anything on disk changes.
+    [IPC.backupExport]: (profileId) =>
+      runBackupExport(store.root, checked(profileId, isProfileId, 'player'), backupDialogs, {
+        appVersion: appVersion(),
+      }),
+    [IPC.backupImport]: (profileId) =>
+      runBackupImport(store.root, checked(profileId, isProfileId, 'player'), backupDialogs),
   };
 
   const handlers: Record<string, Handler> = {};

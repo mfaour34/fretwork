@@ -30,6 +30,16 @@ const api: FretworkApi = {
     saveManifest: (session, manifest) =>
       ipcRenderer.invoke(IPC.takesSaveManifest, session, manifest),
   },
+  songs: {
+    import: (profileId) => ipcRenderer.invoke(IPC.songsImport, profileId),
+    list: (profileId) => ipcRenderer.invoke(IPC.songsList, profileId),
+    read: (profileId, id) => ipcRenderer.invoke(IPC.songsRead, profileId, id),
+    delete: (profileId, id) => ipcRenderer.invoke(IPC.songsDelete, profileId, id),
+  },
+  backup: {
+    export: (profileId) => ipcRenderer.invoke(IPC.backupExport, profileId),
+    import: (profileId) => ipcRenderer.invoke(IPC.backupImport, profileId),
+  },
 };
 
 contextBridge.exposeInMainWorld('fretwork', api);

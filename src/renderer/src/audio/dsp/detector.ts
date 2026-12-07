@@ -10,6 +10,7 @@ import { TransientDetector } from './transients';
 import { HumComb, HumWatch } from './hum';
 import { BackgroundModel } from './background';
 import { type ChordTarget, ChordTracker, type StrumResult } from './chord-tracker';
+import { type NoteResult, type NoteTargetSet, NoteTracker } from './note-tracker';
 
 /** Analysis hop: 512 samples (plan 2: 2048-sample frames, hop 512). */
 export const HOP = 512;
@@ -51,7 +52,14 @@ export interface StrumEvent {
   strum: StrumResult;
 }
 
-export type DetectorEvent = LevelEvent | OnsetEvent | TailEvent | TransientEvent | StrumEvent;
+/** A single note judged against the expected notes (M4 songs; only while note targets are set). */
+export interface NoteEvent {
+  type: 'note';
+  note: NoteResult;
+}
+
+export type DetectorEvent =
+  LevelEvent | OnsetEvent | TailEvent | TransientEvent | StrumEvent | NoteEvent;
 
 /** What the chord tracker listens for, and on which kind of input. */
 export interface ChordTargetOptions extends ChordTarget {
@@ -83,6 +91,8 @@ export class Detector {
   private floor!: NoiseFloor;
   private chordTarget: ChordTargetOptions | null = null;
   private chords: ChordTracker | null = null;
+  private noteSet: NoteTargetSet | null = null;
+  private notes: NoteTracker | null = null;
   private hum!: HumWatch;
   private background!: BackgroundModel;
   private humComb: { hz: number; comb: HumComb } | null = null;
@@ -124,6 +134,7 @@ export class Detector {
     this.tails = new StopTailDetector((HOP / this.sampleRate) * 1000);
     this.floor = new NoiseFloor(hopsPerSecond, 10, 0.05, 8);
     this.chords = this.chordTarget ? this.newTracker(this.chordTarget) : null;
+    this.notes = this.noteSet ? this.newNoteTracker(this.noteSet) : null;
     this.hopFill = 0;
     this.ringFill = 0;
     this.nextFrame = null;
@@ -139,6 +150,23 @@ export class Detector {
     if (!target) this.chords = null;
     else if (this.chords && !kindChanged) this.chords.setTarget(target);
     else this.chords = this.newTracker(target);
+  }
+
+  /**
+   * Listen for single notes (M4 songs, plan 5.1): onsets and pitch are checked against these
+   * targets and reported as 'note' events. null stops it.
+   */
+  setNoteTargets(set: NoteTargetSet | null): void {
+    this.noteSet = set;
+    if (!set) this.notes = null;
+    else if (this.notes) this.notes.setTargets(set);
+    else this.notes = this.newNoteTracker(set);
+  }
+
+  private newNoteTracker(set: NoteTargetSet): NoteTracker {
+    const t = new NoteTracker(this.sampleRate, set);
+    t.setFloor(this.floor.db);
+    return t;
   }
 
   private newTracker(target: ChordTargetOptions): ChordTracker {
@@ -178,6 +206,7 @@ export class Detector {
     }
     this.feed(x, startFrame, events);
     if (this.chords) for (const strum of this.chords.poll()) events.push({ type: 'strum', strum });
+    if (this.notes) for (const note of this.notes.poll()) events.push({ type: 'note', note });
     return events;
   }
 
@@ -190,11 +219,18 @@ export class Detector {
     this.hum.push(x);
     const humHz = this.hum.hz;
     this.chords?.setHum(humHz);
-    if (humHz) this.onsets.noteHum();
+    if (humHz) {
+      this.onsets.noteHum();
+      this.notes?.noteHum();
+    }
     if (humHz && this.humComb?.hz !== humHz) {
       this.humComb = { hz: humHz, comb: new HumComb(Math.round(this.sampleRate / humHz)) };
     }
     const onsetInput = humHz && this.humComb ? this.humComb.comb.run(x) : x;
+    if (this.notes) {
+      this.notes.setBackground(this.background.current);
+      this.notes.push(x, onsetInput, startFrame);
+    }
     for (const frame of this.transients.push(x, startFrame))
       events.push({ type: 'transient', frame });
     for (const onset of this.onsets.push(onsetInput, startFrame)) {
@@ -225,6 +261,7 @@ export class Detector {
     this.floor.push(level.rmsDb, hopFrame / this.sampleRate);
     const floorDb = this.floor.db;
     this.chords?.setFloor(floorDb);
+    this.notes?.setFloor(floorDb);
     this.background.setFloor(floorDb);
 
     // Keep the last 2048 samples for pitch.
@@ -240,6 +277,7 @@ export class Detector {
       if (reading) {
         this.eventPitch = reading;
         this.chords?.pitch(hopFrame + HOP - FRAME_SIZE / 2, reading);
+        this.notes?.pitch(hopFrame + HOP - FRAME_SIZE / 2, reading);
       }
     }
 

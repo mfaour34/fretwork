@@ -3,7 +3,7 @@
 // save the document through the store (progress/chords.json).
 
 import type { ChordProgress, PairProgress } from '../../../shared/model';
-import { type ChordProgressDoc, SCHEMA_VERSION } from '../../../shared/store-types';
+import { type ChordProgressDoc, SCHEMA_VERSION, type SongPlay } from '../../../shared/store-types';
 import { CHORD_NAMES, type ChordName, OPEN_PATH, POWER_PATH, isChordName } from '../music/chords';
 import { type SongStatus, songsForPlayer } from '../music/songs';
 
@@ -332,6 +332,37 @@ export function sessionDelta(now: SessionStrums, saved: SessionStrums): SessionS
     if (list.length > done) changes[key] = list.slice(done);
   }
   return { counts, changes };
+}
+
+/** Songs kept in the progress file (the most recent ones). */
+const SONGS_KEPT = 200;
+
+/**
+ * Saves one practice of a song (M4): when it was played, the best and latest score, how
+ * often, and whether it was played to the end (Home's song rotation reads these).
+ */
+export function recordSongPlay(
+  doc: ChordProgressDoc,
+  play: { id: string; title?: string; score: number; completed: boolean },
+  now: Date = new Date(),
+): ChordProgressDoc {
+  const songs = [...(doc.songs ?? [])];
+  const i = songs.findIndex((s) => s.id === play.id);
+  const old = i >= 0 ? songs[i]! : undefined;
+  const score = Math.max(0, Math.min(100, Math.round(play.score)));
+  const next: SongPlay = {
+    ...old,
+    id: play.id,
+    lastPlayedAt: now.toISOString(),
+    completed: (old?.completed ?? false) || play.completed,
+    bestScore: Math.max(old?.bestScore ?? 0, score),
+    lastScore: score,
+    plays: (old?.plays ?? 0) + 1,
+    ...(play.title ? { title: play.title } : {}),
+  };
+  if (i >= 0) songs.splice(i, 1);
+  songs.push(next);
+  return { ...doc, songs: songs.slice(-SONGS_KEPT) };
 }
 
 export function sessionIsEmpty(s: SessionStrums): boolean {

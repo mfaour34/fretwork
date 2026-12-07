@@ -20,6 +20,11 @@ describe('songs you can play now', () => {
     for (const s of SONGS) {
       expect(s.chords.length).toBeGreaterThan(0);
       for (const c of s.chords) expect(isChordName(c), `${s.title}: ${c}`).toBe(true);
+      // Song-only shapes are in the library (for the chord box) but not on the path.
+      for (const c of s.newChords ?? []) {
+        expect(CHORDS[c], `${s.title}: ${c}`).toBeDefined();
+        expect(isChordName(c)).toBe(false);
+      }
     }
     expect(new Set(SONGS.map((s) => s.id)).size).toBe(SONGS.length);
   });
@@ -54,15 +59,17 @@ describe('bundled lessons (alphaTex, parsed by alphaTab 1.9)', () => {
     expect(score.tracks).toHaveLength(1);
     const staff = score.tracks[0]!.staves[0]!;
     expect(staff.tuning).toEqual([64, 59, 55, 50, 45, 40]);
-    // Every bar is full (4/4) and the chord tags are exactly the song's chords.
+    // Every bar is full (4/4, 3/4 or 6/8) and the chord tags are exactly the song's chords
+    // (plus its song-only shapes, such as the easy F).
     const tagged = new Set<string>();
     for (const bar of staff.bars) {
       const beats = bar.voices[0]!.beats;
       const quarters = beats.reduce((sum, b) => sum + (4 / b.duration) * (b.dots ? 1.5 : 1), 0);
-      expect(quarters, `bar ${bar.index}`).toBeCloseTo(4, 5);
+      const { timeSignatureNumerator: num, timeSignatureDenominator: den } = bar.masterBar;
+      expect(quarters, `bar ${bar.index}`).toBeCloseTo((num * 4) / den, 5);
       for (const b of beats) if (b.chord) tagged.add(b.chord.name);
     }
-    expect([...tagged].sort()).toEqual([...lesson.chords].sort());
+    expect([...tagged].sort()).toEqual([...lesson.chords, ...(lesson.newChords ?? [])].sort());
     // The strummed chords use the library's shapes.
     for (const bar of staff.bars) {
       for (const b of bar.voices[0]!.beats) {

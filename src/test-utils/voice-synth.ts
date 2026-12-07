@@ -1,5 +1,6 @@
 // Test helper: non-guitar sounds from the round-2 validator's probe: a formant voice
-// (speech, humming, singing), a whistle, and a low thump. Node only.
+// (speech, humming, singing), a whistle, and a low thump; and talking in syllable trains
+// (round 3: a glottal pulse through formant filters). Node only.
 
 import { gauss, rng } from './additive-synth';
 
@@ -87,6 +88,92 @@ export function addSpeech(x: Float32Array, sr: number, t: number, amp: number, s
     );
     tt += d + 0.06 + 0.05 * random();
   }
+}
+
+/** RBJ biquad in place: band-pass (constant 0 dB peak) or high-pass. */
+function biquad(x: Float64Array, sr: number, kind: 'band' | 'high', hz: number, q: number): void {
+  const w = (2 * Math.PI * hz) / sr;
+  const alpha = Math.sin(w) / (2 * q);
+  const cw = Math.cos(w);
+  const a0 = 1 + alpha;
+  const [b0, b1, b2] =
+    kind === 'band' ? [alpha, 0, -alpha] : [(1 + cw) / 2, -(1 + cw), (1 + cw) / 2];
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i]!;
+    const y = (b0 * v + b1 * x1 + b2 * x2 + 2 * cw * y1 - (1 - alpha) * y2) / a0;
+    x2 = x1;
+    x1 = v;
+    y2 = y1;
+    y1 = y;
+    x[i] = y;
+  }
+}
+
+/**
+ * Talking (M3 validation round 3's speech model, written afresh): words of one to three
+ * syllables with short pauses, from `fromS` to `toS`. Each syllable: an optional consonant
+ * (high-passed noise), then a vowel from a glottal pulse train whose pitch glides (around
+ * `f0`, falling or rising up to a few semitones), shaped by three formant band-passes that
+ * move to a second vowel halfway. Unlike addSpeech, consecutive syllables run into each
+ * other, so the onset detector sees a syllable train. Scaled so its peak is `peak`.
+ */
+export function addTalking(
+  x: Float32Array,
+  sr: number,
+  fromS: number,
+  toS: number,
+  { f0, peak, seed }: { f0: number; peak: number; seed: number },
+): void {
+  const random = rng(seed);
+  const vowels = Object.values(FORMANTS);
+  const y = new Float64Array(x.length);
+  let t = fromS;
+  while (t < toS) {
+    const syllables = 1 + Math.floor(random() * 3);
+    for (let k = 0; k < syllables && t < toS; k++) {
+      const len = 0.11 + 0.17 * random();
+      const start = Math.floor(t * sr);
+      if (random() < 0.6) {
+        const n = Math.floor((0.03 + 0.05 * random()) * sr);
+        const burst = new Float64Array(n);
+        for (let i = 0; i < n; i++) burst[i] = gauss(random) * Math.sin((Math.PI * i) / n);
+        biquad(burst, sr, 'high', random() < 0.5 ? 3500 : 1800, Math.SQRT1_2);
+        for (let i = 0; i < n && start + i < y.length; i++) y[start + i]! += 0.25 * burst[i]!;
+      }
+      const from = vowels[Math.floor(random() * vowels.length)]!;
+      const to = vowels[Math.floor(random() * vowels.length)]!;
+      const fa = f0 * (0.9 + 0.3 * random());
+      const fb = fa * (0.82 + 0.25 * random());
+      const n = Math.floor(len * sr);
+      const source = new Float64Array(n);
+      let phase = 0;
+      for (let i = 0; i < n; i++) {
+        const f = (fa + ((fb - fa) * i) / n) * (1 + 0.01 * Math.sin((2 * Math.PI * 5.5 * i) / sr));
+        phase = (phase + f / sr) % 1;
+        source[i] = phase < 0.6 ? Math.sin((Math.PI * phase) / 0.6) ** 2 : 0;
+      }
+      const vowel = new Float64Array(n);
+      [1, 0.5, 0.25].forEach((gain, fi) => {
+        const a = Float64Array.from(source);
+        const b = Float64Array.from(source);
+        biquad(a, sr, 'band', from[fi]!, 8);
+        biquad(b, sr, 'band', to[fi]!, 8);
+        for (let i = 0; i < n; i++) vowel[i]! += gain * ((1 - i / n) * a[i]! + (i / n) * b[i]!);
+      });
+      const at = start + Math.floor(0.02 * sr);
+      for (let i = 0; i < n && at + i < y.length; i++)
+        y[at + i]! += vowel[i]! * Math.min(1, i / (0.025 * sr), (n - i) / (0.05 * sr));
+      t += len + 0.02 + 0.04 * random();
+    }
+    t += 0.08 + 0.35 * random();
+  }
+  let top = 1e-12;
+  for (const v of y) top = Math.max(top, Math.abs(v));
+  for (let i = 0; i < x.length; i++) x[i] = x[i]! + (y[i]! * peak) / top;
 }
 
 /** Humming a note (default D3) with a slow vibrato, 1.5 s. */

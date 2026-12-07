@@ -20,8 +20,17 @@ export const CHORD_NAMES = [
   'Ab5',
   'Db5',
 ] as const;
-export type ChordName = (typeof CHORD_NAMES)[number];
 
+/**
+ * Shapes only the bundled songs use (M4): drawn as a chord box when a song reaches them,
+ * but not drilled, not on the chord path and not needed to unlock a song. Fmaj7 is the
+ * easy F (x x 3 2 1 0, no barre) for House of the Rising Sun and Greensleeves.
+ */
+export const SONG_CHORD_NAMES = ['Fmaj7'] as const;
+
+export type ChordName = (typeof CHORD_NAMES)[number] | (typeof SONG_CHORD_NAMES)[number];
+
+/** A chord of the drills and the chord path (not a song-only shape such as Fmaj7). */
 export function isChordName(value: unknown): value is ChordName {
   return typeof value === 'string' && (CHORD_NAMES as readonly string[]).includes(value);
 }
@@ -341,6 +350,30 @@ const DATA: Record<ChordName, ChordData> = {
       },
     ],
   },
+  // The easy F (song-only). It is the C shape moved one string thinner: the 1st finger
+  // stays on the 2nd thinnest string, fret 1; the 2nd and 3rd fingers each move over.
+  Fmaj7: {
+    fullName: 'F major 7 (the easy F)',
+    symbol: 'Fmaj7',
+    root: 5,
+    third: 9,
+    frets: [x, x, 3, 2, 1, 0],
+    fingers: [x, x, 3, 2, 1, 0],
+    usualMiss: 5,
+    missText: {
+      5: `Your 1st finger may touch ${stringName(5)}. Come up onto your fingertip so it rings open.`,
+    },
+    extraText: `The thicker strings rang. Start your strum from ${stringName(2)}.`,
+    soundsLike: [
+      {
+        name: 'C major',
+        symbol: 'C',
+        frets: [x, 3, 2, 0, 1, 0],
+        fix: `Move your 3rd and 2nd fingers one string thinner: 3rd finger on ${stringName(2)}, fret 3, and 2nd finger on ${stringName(3)}, fret 2.`,
+        string: 2,
+      },
+    ],
+  },
 };
 
 function cap(s: string): string {
@@ -390,8 +423,13 @@ function build(name: ChordName): ChordDef {
 }
 
 export const CHORDS: Record<ChordName, ChordDef> = Object.fromEntries(
-  CHORD_NAMES.map((n) => [n, build(n)]),
+  [...CHORD_NAMES, ...SONG_CHORD_NAMES].map((n) => [n, build(n)]),
 ) as Record<ChordName, ChordDef>;
+
+/** Any shape in the library, song-only ones (Fmaj7) included: it has a chord box. */
+export function isLibraryChord(value: unknown): value is ChordName {
+  return typeof value === 'string' && Object.hasOwn(CHORDS, value);
+}
 
 /** The order of the chord path: the open chords, then the power-chord stage. */
 export const OPEN_PATH: readonly ChordName[] = ['A', 'D', 'E', 'Em', 'Am', 'Dm', 'C', 'G'];

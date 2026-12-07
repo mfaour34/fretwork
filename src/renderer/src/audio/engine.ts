@@ -10,15 +10,35 @@ import DetectWorker from './detect.worker.ts?worker';
 import { type AudioConstraints, guitarConstraints, processingStillOn } from './constraints';
 import type { ChordTargetOptions, DetectorEvent } from './dsp/detector';
 import type { WorkerControl, WorkerInit, WorkerMessage } from './messages';
+import type { NoteTargetSet } from './dsp/note-tracker';
 
 const PROCESSOR = 'fretwork-capture';
 
 let context: AudioContext | null = null;
 let workletLoaded: Promise<void> | null = null;
 
+/**
+ * The detection is tuned at 48 kHz (the LT25's rate and most Windows devices'), so capture
+ * runs at 48 kHz whatever the device's own rate: Chromium resamples a 44.1 kHz input
+ * (M3 validation round 3: voice rejection let more speech through at 44.1 kHz). Every
+ * consumer reads the rate from the context (worker init, calibration, the take recorder).
+ * If a platform refuses the rate, the device's own rate still works: the detection is
+ * tested at 44.1 kHz too.
+ */
+const CAPTURE_RATE = 48000;
+
+function newCaptureContext(): AudioContext {
+  try {
+    return new AudioContext({ latencyHint: 'interactive', sampleRate: CAPTURE_RATE });
+  } catch (error) {
+    console.warn('[audio] 48 kHz capture refused; using the device rate', error);
+    return new AudioContext({ latencyHint: 'interactive' });
+  }
+}
+
 /** The capture AudioContext (the master clock), created on first use. */
 export async function captureContext(): Promise<AudioContext> {
-  if (!context) context = new AudioContext({ latencyHint: 'interactive' });
+  if (!context) context = newCaptureContext();
   if (context.state === 'suspended') await context.resume().catch(() => undefined);
   if (!workletLoaded) {
     workletLoaded = context.audioWorklet.addModule(workletUrl).catch((error: unknown) => {
@@ -47,6 +67,8 @@ export interface InputPipeline {
   onEnded(fn: () => void): void;
   /** Judge strums against a chord (M3), or stop (null). */
   setChordTarget(target: ChordTargetOptions | null): void;
+  /** Judge single notes against these targets (M4 songs), or stop (null). */
+  setNoteTargets(set: NoteTargetSet | null): void;
   /** Keep the raw samples until stopRecording() (the hidden "Record test takes" screen). */
   startRecording(): void;
   stopRecording(): Promise<Recording>;
@@ -149,6 +171,9 @@ export async function openInput(
     },
     setChordTarget(target) {
       if (!closed) control({ type: 'chord-target', target });
+    },
+    setNoteTargets(set) {
+      if (!closed) control({ type: 'note-targets', set });
     },
     startRecording() {
       if (!closed) control({ type: 'record', on: true });

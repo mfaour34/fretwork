@@ -12,7 +12,9 @@
 //    best match with a clear margin "sounds like" that chord. Power chords have no 3rd; they
 //    are only compared with other power chords.
 // 5. Two stable frames: the chord must match in both halves of the stretch to count clean.
-// 6. One verdict by the priority rule: sounds like > not heard > extra > clean.
+// 6. One verdict by the priority rule: sounds like > not heard > extra > clean. A string whose
+//    own partials all sit under mains hum can't be judged: then the strum is "unsure", not
+//    clean (M4: a muted D3 under 50 Hz hum was "clean").
 // High-gain (driven) sound fills the spectrum with distortion products, so there only the
 // chroma match decides, and string faults become "unsure".
 
@@ -44,7 +46,13 @@ export type StringState =
   /** Not part of the shape, and quiet (or can't be told apart). */
   | 'silent';
 
-export type UnsureReason = 'overlap' | 'weak' | 'pitch' | 'driven' | 'mic-low';
+/**
+ * Why a string is unsure: 'overlap' it shares every partial with another string (by design);
+ * 'weak' in between heard and not heard; 'pitch' clearly off pitch; 'driven' distortion;
+ * 'mic-low' a mic can't hear its only partial; 'buried' its own partials sit on mains hum
+ * or in loud background noise, so its absence can't be heard (M3 carry-over b).
+ */
+export type UnsureReason = 'overlap' | 'weak' | 'pitch' | 'driven' | 'mic-low' | 'buried';
 
 export type ChordVerdict = 'clean' | 'sounds-like' | 'not-heard' | 'extra' | 'unsure';
 
@@ -88,6 +96,12 @@ export interface AnalyseOptions {
   background?: Background | null;
   /** Mains hum heard (50 or 60 Hz): its harmonics are never evidence. */
   humHz?: number | null;
+  /**
+   * Unplayed strings still ringing from an earlier strum and not struck again (the open A
+   * string of an A chord after changing to D): they are not extra strings, but their notes
+   * still explain energy (M3 carry-over c; the tracker decides which).
+   */
+  ringingOn?: readonly number[];
 }
 
 // ---------------------------------------------------------------- thresholds
@@ -116,6 +130,19 @@ const NOT_HEARD_BELOW_REF_DB = 44;
 const NOT_HEARD_ABOVE_NOISE_DB = 9;
 /** A partial whose background noise is within this of the loudest partial can't be judged. */
 const BURIED_BELOW_REF_DB = 35;
+/**
+ * A peak at least this far over the background (dB) at a buried partial may be the string:
+ * under hum, a muted string leaves no peak of its own there at all, only the hum line's
+ * skirt (all synth families, hum 35-45 dB under the strums), while a sounding one shows a
+ * peak of its own 2-35 dB over the line's skirt (M3 carry-over b).
+ */
+const OVER_BACKGROUND_DB = 0;
+/**
+ * A peak at a hum harmonic less than this (dB) over the hum line's height there is the line
+ * itself: with the string muted it stands within 0.4 dB of it (all synth families, hum 35-45
+ * dB under the strums); a string sounding with it lifts it further.
+ */
+const HUM_LINE_PEAK_DB = 1;
 /** Extra string: an open string's own partial this close to the loudest, and above noise. */
 const EXTRA_BELOW_REF_DB = 30;
 const EXTRA_ABOVE_NOISE_DB = 15;
@@ -147,6 +174,23 @@ export const DRIVEN_CREST_DB = 7;
 const MIC_WEAK_FUNDAMENTAL_HZ = 170;
 
 // ---------------------------------------------------------------- spectrum
+
+/** A mains-hum line in the background spectrum spreads over this many bins either side (its
+ * window's main lobe, and the first frames' smoothing). */
+const HUM_LINE_BINS = 4;
+
+/**
+ * How much of a sinusoid a Hann window of n samples lets through `d` bins (of 1/n) away
+ * from it (dB): the main lobe out to 2 bins, then side lobes about 31 dB down, falling 18 dB
+ * per octave (as in peakNear).
+ */
+function hannLeakDb(d: number): number {
+  if (d < 1e-6) return 0;
+  const side = -31.5 - 18 * Math.max(0, Math.log2(d / 2.5));
+  if (d >= 2) return side;
+  const main = Math.abs(d - 1) < 1e-6 ? 0.5 : Math.sin(Math.PI * d) / (Math.PI * d) / (1 - d * d);
+  return Math.max(side, 20 * Math.log10(Math.abs(main) + 1e-12));
+}
 
 const ffts = new Map<number, Fft>();
 const hanns = new Map<number, Float64Array>();
@@ -183,15 +227,23 @@ export class Spectrum {
   private readonly lobe: number;
   /** 10·log10(Σw²) for this window: scales the background to this stretch. */
   private readonly windowDb: number;
+  private readonly n: number;
+  private readonly sampleRate: number;
+  /** Mains hum heard (50 or 60 Hz), or null. */
+  private readonly humHz: number | null;
 
   constructor(
     x: ArrayLike<number>,
     sampleRate: number,
     floorDb: number,
     background: Background | null = null,
+    humHz: number | null = null,
   ) {
     this.background = background;
+    this.humHz = humHz;
+    this.sampleRate = sampleRate;
     const n = x.length;
+    this.n = n;
     let size = 8192;
     while (size < 2 * n) size *= 2;
     const fft = fftOf(size);
@@ -229,6 +281,11 @@ export class Spectrum {
    * flat). The background is measured through a window about as long as a stretch, so its
    * own leakage (a hum line's skirt) is about what this stretch sees; it is read at the
    * nearest background bins only.
+   *
+   * With mains hum known, its lines are taken apart (M3 carry-over b): a line puts into this
+   * stretch at `hz` only what this window's response lets through at that distance (a D3
+   * 3 Hz from the 150 Hz line sees it 6 dB down; an A2 10 Hz from the 100 Hz line sees only
+   * its far side lobes), not the line's full height.
    */
   noiseAt(hz: number): number {
     const bg = this.background;
@@ -236,8 +293,12 @@ export class Spectrum {
     const span = bg.binHz;
     const lo = Math.max(0, Math.floor((hz - span) / bg.binHz));
     const hi = Math.min(bg.power.length - 1, Math.ceil((hz + span) / bg.binHz));
+    const hum = this.humHz;
+    const lineReach = HUM_LINE_BINS * bg.binHz;
+    const onLine = (f: number) =>
+      hum !== null && f >= hum - lineReach && Math.abs(f - Math.round(f / hum) * hum) <= lineReach;
     let p = 0;
-    for (let k = lo; k <= hi; k++) p = Math.max(p, bg.power[k]!);
+    for (let k = lo; k <= hi; k++) if (!onLine(k * bg.binHz)) p = Math.max(p, bg.power[k]!);
     // A noise spectrum measured over a few frames scatters by several dB from bin to bin;
     // a dip would make a noise peak in this stretch look like a string. The median of the
     // neighbouring ±8 bins (×2, about its mean for noise) sets a floor; it ignores hum lines.
@@ -246,6 +307,25 @@ export class Spectrum {
       near.push(bg.power[k]!);
     near.sort((a, b) => a - b);
     p = Math.max(p, 2 * near[near.length >> 1]!);
+    if (hum !== null) {
+      // The nearest hum lines, as this window sees them from `hz`. (A line's height in the
+      // background scales with that window's length, a sinusoid's here with this one's.)
+      const scale = this.n / (this.sampleRate / bg.binHz);
+      const k0 = Math.round(hz / hum);
+      for (let m = Math.max(1, k0 - 1); m <= k0 + 1; m++) {
+        const at = m * hum;
+        let line = 0;
+        const c = Math.round(at / bg.binHz);
+        for (
+          let k = Math.max(0, c - HUM_LINE_BINS);
+          k <= Math.min(bg.power.length - 1, c + HUM_LINE_BINS);
+          k++
+        )
+          line = Math.max(line, bg.power[k]!);
+        const d = (Math.abs(hz - at) * this.n) / this.sampleRate;
+        p = Math.max(p, line * scale * 10 ** (hannLeakDb(d) / 10));
+      }
+    }
     return Math.max(this.noiseDb, 10 * Math.log10(p + 1e-30) + this.windowDb);
   }
 
@@ -500,7 +580,11 @@ function soundsLikeOf(scores: { name: string; score: number }[], margin: number)
 
 // ---------------------------------------------------------------- one note
 
-type NoteState = 'heard' | 'absent' | 'between' | 'off' | 'none';
+/**
+ * 'none': no partial of its own (by design); 'buried': it has partials of its own, but every
+ * one sits on a mains-hum harmonic or in loud background noise, and none stands out there.
+ */
+type NoteState = 'heard' | 'absent' | 'between' | 'off' | 'none' | 'buried';
 
 interface NoteEvidence {
   state: NoteState;
@@ -533,7 +617,8 @@ interface Thresholds {
 /**
  * Is `midi` sounding, judged only on its partials that none of `others` makes (and none on
  * a mains-hum harmonic)? Each partial is compared with the noise at its own frequency.
- * 'none': it has no partial of its own; 'off': a clear peak just outside the tolerance.
+ * 'none': it has no partial of its own; 'buried': it has, but hum or loud background noise
+ * covers every one; 'off': a clear peak just outside the tolerance.
  */
 function evaluateNote(
   spec: Spectrum,
@@ -548,7 +633,12 @@ function evaluateNote(
   }: Thresholds = {},
 ): NoteEvidence {
   const own = partialsOf(midi, others, humHz).filter((p) => p.own && p.order <= maxOrder);
-  if (!own.length) return { state: 'none', level: null, cents: null };
+  if (!own.length) {
+    // No partial of its own by design (an octave of another string), or only because a
+    // mains-hum harmonic covers the ones it has (M3 carry-over b).
+    const mine = partialsOf(midi, others).some((p) => p.own && p.order <= maxOrder);
+    return { state: mine ? 'buried' : 'none', level: null, cents: null };
+  }
   // A partial buried in the background (a hum line next to it, loud room noise) can still
   // be heard clearly over it, but its absence says nothing.
   const buried = (hz: number) => spec.noiseAt(hz) > refDb - BURIED_BELOW_REF_DB;
@@ -560,6 +650,8 @@ function evaluateNote(
   // How far each partial's peak stands over its own noise and under the chord.
   let bestClear = -Infinity;
   let anyStandsOut = false;
+  // Some peak stands a little over its own background (hum, room): it may be the string.
+  let overBackground = false;
   for (const p of own) {
     const noise = spec.noiseAt(p.hz);
     const clear = (db: number) => db >= noise + aboveNoise && db >= refDb - belowRef;
@@ -568,6 +660,11 @@ function evaluateNote(
       const towards = spec.peakNear(p.hz * 2 ** ((Math.sign(near.cents) * 100) / 1200), 60);
       if (towards.peak && towards.db >= near.db + FLANK_DB) near = { ...near, peak: false };
     }
+    // The search reaches a bin past the tolerance: a hum line just outside it (B2 is 49
+    // cents over 60 Hz hum's 120 Hz line), no louder than the hum there, is the hum, not the
+    // string (M3 carry-over b).
+    if (near.peak && onHum(near.hz, humHz) && near.db < spec.noiseAt(near.hz) + HUM_LINE_PEAK_DB)
+      near = { ...near, peak: false };
     bestAny = Math.max(bestAny, near.db);
     if (!buried(p.hz)) judgeable++;
     if (near.peak) {
@@ -576,6 +673,8 @@ function evaluateNote(
         bestClear = near.db;
         measured = near.cents;
       }
+      if (near.db >= noise + OVER_BACKGROUND_DB && near.db >= refDb - NOT_HEARD_BELOW_REF_DB)
+        overBackground = true;
       // A peak at the level of a sounding string is never "absent", even if the room is
       // almost as loud there (validation round 1: a mic in a noisy room).
       if (
@@ -600,7 +699,10 @@ function evaluateNote(
   const level = Number.isFinite(bestAny) ? bestAny - refDb : null;
   if (Number.isFinite(bestClear)) return { state: 'heard', level, cents: measured };
   if (off !== null) return { state: 'off', level, cents: off };
-  if (!judgeable) return { state: 'none', level, cents: null };
+  // Every partial buried in the background: something standing out there may be the string
+  // (it can't be called absent); nothing standing out says nothing either way (M3 carry-over
+  // b: a muted D3 under a 50 Hz hum's 150 Hz line was "clean").
+  if (!judgeable) return { state: overBackground ? 'none' : 'buried', level, cents: null };
   // Absent: no peak of its own that stands out of the noise there, or far below the chord.
   if (!anyStandsOut || !Number.isFinite(bestIn)) return { state: 'absent', level, cents: null };
   return { state: 'between', level, cents: null };
@@ -646,7 +748,7 @@ function votesFor(
     // Where the expected note can't be judged (it shares all its partials), the other
     // chord's note counts only on its own fundamental, and only with no unplayed string
     // ringing (whose harmonics could be it).
-    const blind = es === 'none';
+    const blind = es === 'none' || es === 'buried';
     if (blind && ringing.length) continue;
     // The other chord's note must be clearly there: pick noise and a string starting inside
     // the stretch spread a little energy everywhere.
@@ -713,14 +815,21 @@ export function analyseChord(
   x: Float32Array,
   expected: ShapeSpec,
   candidates: readonly ShapeSpec[],
-  { sampleRate, floorDb, kind = 'usb-amp', background = null, humHz = null }: AnalyseOptions,
+  {
+    sampleRate,
+    floorDb,
+    kind = 'usb-amp',
+    background = null,
+    humHz = null,
+    ringingOn = [],
+  }: AnalyseOptions,
 ): ChordAnalysis {
-  const spec = new Spectrum(x, sampleRate, floorDb, background);
+  const spec = new Spectrum(x, sampleRate, floorDb, background, humHz);
   const half = Math.floor(x.length / 2);
   const halves =
     half >= MIN_HALF_S * sampleRate
       ? [x.subarray(0, half), x.subarray(x.length - half)].map(
-          (h) => new Spectrum(h, sampleRate, floorDb, background),
+          (h) => new Spectrum(h, sampleRate, floorDb, background, humHz),
         )
       : [];
   const driven = spec.crestDb < DRIVEN_CREST_DB;
@@ -734,6 +843,7 @@ export function analyseChord(
     ...new Set(shapes.flatMap((c) => soundingMidi(c.frets).filter((m): m is number => m !== null))),
   ];
   const levels: Levels = { refDb: refOf(spec, allNotes), humHz };
+  const halfLevels: Levels[] = halves.map((h) => ({ refDb: refOf(h, allNotes), humHz }));
 
   const strings: StringState[] = [];
   const unsureWhy: (UnsureReason | null)[] = [];
@@ -793,11 +903,21 @@ export function analyseChord(
       rang = [pool.reduce((a, b) => ((extraLevel[b] ?? -99) > (extraLevel[a] ?? -99) ? b : a))];
     }
   }
+  // Two stable frames for an extra string too: a string rings on through both halves of the
+  // stretch, while a voice's harmonic on an open string's note comes and goes with its
+  // syllable (M3 carry-over d: talking through strums named the low E).
+  rang = rang.filter((s) =>
+    halves.every(
+      (h, i) =>
+        evaluateNote(h, OPEN_MIDI[s]!, expectedNotes, halfLevels[i]!, extraOpts).state !== 'absent',
+    ),
+  );
   // Distortion makes partials everywhere: an extra string can't be told apart.
   if (driven) rang = [];
   const ringing = rang.map((s) => OPEN_MIDI[s]!);
+  // A string still ringing from the previous chord, not struck again, is not played now.
   const extraState: (StringState | null)[] = [0, 1, 2, 3, 4, 5].map((s) =>
-    rang.includes(s) ? 'extra' : 'silent',
+    rang.includes(s) && !ringingOn.includes(s) ? 'extra' : 'silent',
   );
 
   for (let s = 0; s < 6; s++) {
@@ -819,6 +939,14 @@ export function analyseChord(
     } else if (ev.state === 'none') {
       strings.push('unsure');
       unsureWhy.push('overlap');
+    } else if (ev.state === 'buried') {
+      // Can't be judged here, though the string could be heard missing without the hum: the
+      // strum can't be called clean (below). Where it could never be "not heard" anyway
+      // (distortion, a mic's weak low fundamental) it is unsure for that reason instead.
+      strings.push('unsure');
+      unsureWhy.push(
+        driven ? 'driven' : !faultDetectable(expected.frets, s, kind) ? 'mic-low' : 'buried',
+      );
     } else if (ev.state === 'off') {
       strings.push('unsure');
       unsureWhy.push('pitch');
@@ -839,9 +967,7 @@ export function analyseChord(
 
   // Sounds like another chord: over the whole stretch, and in both halves (two stable frames).
   const like = soundsLikeIn(spec, shapes, levels, driven, ringing);
-  const halfLike = halves.map((h) =>
-    soundsLikeIn(h, shapes, { refDb: refOf(h, allNotes), humHz }, driven, ringing),
-  );
+  const halfLike = halves.map((h, i) => soundsLikeIn(h, shapes, halfLevels[i]!, driven, ringing));
   const soundsLike = like !== null && halfLike.every((h) => h === like) ? like : null;
   // Stable: in neither half does another chord fit better.
   const stable = like === null && halfLike.every((h) => h === null);
@@ -862,7 +988,8 @@ export function analyseChord(
     verdict = 'extra';
     // The thickest one: its harmonics may be what the thinner ones heard.
     faultString = extras[0]!;
-  } else if (stable) {
+  } else if (stable && !unsureWhy.includes('buried')) {
+    // (A string buried in hum may be the one muted: then the strum is only "unsure".)
     verdict = 'clean';
   } else {
     verdict = 'unsure';

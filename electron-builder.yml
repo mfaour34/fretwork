@@ -1,10 +1,14 @@
-# electron-builder config. M1 builds an unpacked Windows app ("dir" target) in CI;
-# the NSIS installer comes in M5.
+# electron-builder config.
+#   npm run dist:win  -> release/Fretwork-Setup-<version>-x64.exe (NSIS installer, M5)
+#   npm run dist:dir  -> release/win-unpacked/ (unpacked app; CI's package job)
+# The installer is not code-signed: Windows SmartScreen warns on first run
+# ("More info" -> "Run anyway"). See docs/milestones/M5.md.
 appId: app.fretwork.desktop
 productName: Fretwork
 copyright: Private use only
 directories:
   output: release
+  buildResources: build
 files:
   - out/**
   - package.json
@@ -13,7 +17,24 @@ asar: true
 # No native modules, so there is nothing to rebuild.
 npmRebuild: false
 win:
+  icon: build/icon.ico
   target:
-    - target: dir
+    - target: nsis
       arch:
         - x64
+nsis:
+  # One click, per user: installs under %LOCALAPPDATA%\Programs\ with no admin prompt and
+  # no questions, then starts the app. Installing a newer version replaces the old one.
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Fretwork
+  # The practice data lives in %APPDATA%\Fretwork (Electron's userData), outside the
+  # install folder. Upgrades and reinstalls leave it alone, and so does uninstalling.
+  deleteAppDataOnUninstall: false
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  uninstallDisplayName: Fretwork
+  artifactName: Fretwork-Setup-${version}-x64.${ext}

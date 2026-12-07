@@ -112,17 +112,18 @@ test('every screen opens with its title', async () => {
   const errors = watchErrors(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back');
 
-  const screens: [string, string, string][] = [
-    ['#/import', 'Songs', 'M4'],
-    ['#/play', 'Practice', 'M4'],
-    ['#/results', 'Progress', 'M5'],
+  // Songs (the list), Practice without a song (one plain sentence), Progress (no songs yet).
+  const screens: [string, string, RegExp][] = [
+    ['#/import', 'Songs', /^Add a Guitar Pro file$/],
+    ['#/play', 'Practice', /^Choose a song on the Songs page first\.$/],
+    ['#/results', 'Progress', /^No songs played yet\./],
   ];
-  for (const [hash, title, milestone] of screens) {
+  for (const [hash, title, text] of screens) {
     await page.evaluate((h) => {
       window.location.hash = h;
     }, hash);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-    await expect(page.getByTestId('milestone-note')).toContainText(milestone);
+    await expect(page.getByText(text)).toBeVisible();
   }
 
   // Back buttons lead somewhere sensible.

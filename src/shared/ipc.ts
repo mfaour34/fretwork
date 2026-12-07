@@ -1,6 +1,8 @@
 // IPC channel names and the API the preload exposes to the renderer as `window.fretwork`.
 
+import type { BackupExportResult, BackupImportResult } from './backup';
 import type { InputProfile } from './model';
+import type { ImportSongResult, ImportedSongMeta } from './songs';
 import type {
   DevicesDoc,
   GlobalDocKey,
@@ -25,6 +27,12 @@ export const IPC = {
   takesFolder: 'takes:folder',
   takesSaveWav: 'takes:save-wav',
   takesSaveManifest: 'takes:save-manifest',
+  songsImport: 'songs:import',
+  songsList: 'songs:list',
+  songsRead: 'songs:read',
+  songsDelete: 'songs:delete',
+  backupExport: 'backup:export',
+  backupImport: 'backup:import',
 } as const;
 
 export interface FretworkApi {
@@ -64,5 +72,25 @@ export interface FretworkApi {
     folder(session: string): Promise<string>;
     saveWav(session: string, file: string, data: Uint8Array): Promise<string>;
     saveManifest(session: string, manifest: object): Promise<string>;
+  };
+  /**
+   * Imported Guitar Pro files (M4) in <userData>/profiles/<player>/songs/. import() opens
+   * the file dialog and copies the file; a cancel or a bad file comes back as a result
+   * with one plain sentence, not an error.
+   */
+  songs: {
+    import(profileId: ProfileId): Promise<ImportSongResult>;
+    list(profileId: ProfileId): Promise<ImportedSongMeta[]>;
+    read(profileId: ProfileId, id: string): Promise<Uint8Array>;
+    delete(profileId: ProfileId, id: string): Promise<void>;
+  };
+  /**
+   * Backups (M5): one player's folder as a .zip (src/main/backup.ts). Each call opens a
+   * file dialog; a cancel or a bad file comes back as a result with one plain sentence.
+   * After a 'restored' import, reload the page so screens pick up the restored data.
+   */
+  backup: {
+    export(profileId: ProfileId): Promise<BackupExportResult>;
+    import(profileId: ProfileId): Promise<BackupImportResult>;
   };
 }

@@ -38,6 +38,10 @@ scope.onmessage = (e) => {
     detector?.setChordTarget(msg.target);
     return;
   }
+  if (msg?.type === 'note-targets') {
+    detector?.setNoteTargets(msg.set);
+    return;
+  }
   if (msg?.type === 'record') {
     if (msg.on) recording = { blocks: [], length: 0, startFrame: null };
     else stopRecording();

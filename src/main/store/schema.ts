@@ -73,6 +73,15 @@ const profileChecks: Record<ProfileDocKey, Check> = {
             typeof p.best === 'number' &&
             Array.isArray(p.tries) &&
             p.tries.every((t) => typeof t === 'number'),
+        ))) &&
+    (d.songs === undefined ||
+      (Array.isArray(d.songs) &&
+        d.songs.every(
+          (s) =>
+            isRecord(s) &&
+            typeof s.id === 'string' &&
+            typeof s.lastPlayedAt === 'string' &&
+            (s.bestScore === undefined || typeof s.bestScore === 'number'),
         ))),
 };
 

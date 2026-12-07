@@ -42,6 +42,7 @@ function fakePipeline(processing: string[][] = [[]]): InputPipeline {
     listen: () => () => undefined,
     onEnded: () => undefined,
     setChordTarget: vi.fn(),
+    setNoteTargets: vi.fn(),
     startRecording: vi.fn(),
     stopRecording: () =>
       Promise.resolve({ samples: new Float32Array(0), sampleRate: 48000, startFrame: 0 }),

@@ -22,7 +22,9 @@
     "test:watch": "vitest",
     "test:detect": "vitest run detect",
     "test:e2e": "playwright test",
-    "dist:dir": "electron-vite build && electron-builder --win dir --publish never"
+    "dist:dir": "electron-vite build && electron-builder --win dir --publish never",
+    "dist:win": "electron-vite build && electron-builder --win nsis --x64 --publish never",
+    "icon": "node build/make-icon.mjs"
   },
   "devDependencies": {
     "@coderline/alphatab": "1.9.0",

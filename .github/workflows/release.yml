@@ -1,0 +1,63 @@
+name: Release (Windows installer)
+
+# Builds the NSIS installer (Fretwork-Setup-<version>-x64.exe) and keeps it as a workflow
+# artifact. Nothing is published to GitHub Releases; download the artifact from the run
+# page and install it by hand on each PC.
+#
+# Start it with any of:
+#   gh workflow run release.yml --ref build
+#   git tag v0.2.0 && git push origin v0.2.0          (bump package.json "version" first)
+#   git tag m5-validated && git push origin m5-validated
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+      - 'm*-validated'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  installer:
+    name: Build the Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # No code-signing certificate: don't look for one in the Windows certificate store.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      # Windows runners convert line endings to CRLF on checkout by default;
+      # keep the files as committed.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # electron-vite build, then electron-builder --win nsis --x64 --publish never
+      - name: Build the installer
+        run: npm run dist:win
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Fretwork-Setup-win-x64-${{ github.ref_name }}
+          path: release/Fretwork-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 30

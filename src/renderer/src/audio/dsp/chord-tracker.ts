@@ -30,6 +30,11 @@
 // - The room (validation rounds 1 and 2): the Detector keeps the input's background
 //   spectrum (background.ts), so a partial is compared with the noise at its own frequency;
 //   mains hum (found by the Detector) masks its harmonics.
+// - Chord changes (M4, M3 carry-over c): an unplayed string still ringing from the previous
+//   chord (the open A after A → D) is an extra string only if this strum struck it again:
+//   its partials' phase and level carry on across the onset if not (notStruckAgain).
+// - Talking (M4, M3 carry-overs a and d): a syllable's pitch glides one way as it fades, and
+//   its level drops sharply as it ends; strings do neither.
 // Results come out about 0.6-1 s after the strum (onsets are reported 160 ms late, and the
 // stretch must be complete).
 
@@ -38,8 +43,11 @@ import {
   type ChordAnalysis,
   type ShapeSpec,
   OPEN_MIDI,
+  Spectrum,
+  TOLERANCE_CENTS,
   analyseChord,
   faultDetectable,
+  partialsOf,
   seriesShare,
 } from './chord-analysis';
 import type { BackgroundModel } from './background';
@@ -147,6 +155,26 @@ const HELD_DB_PER_S = 4;
 const SUNG_DB_PER_S = 1;
 /** A glide wider than this (cents, middle 80% of the readings) is pitch-reading errors. */
 const VOICE_MAX_GLIDE_CENTS = 300;
+/**
+ * Talking (M3 carry-overs a and d; the round-3 validator's syllable trains). A strummed
+ * chord's clear pitch holds within about 10 cents over the stretch (all synth families, 48
+ * and 44.1 kHz; beating strings make it wobble up to about 30 cents, but around one value);
+ * a spoken syllable's pitch glides one way, and it fades fast. A clear pitch whose last third
+ * sits more than this (cents) from its first third, fading faster than VOICE_GLIDE_FADE_DB_PER_S,
+ * is a voice. (A chord with a string a semitone off its neighbour can drift 20-30 cents as
+ * the two beat, but it dies away at under 20 dB/s.)
+ */
+const VOICE_GLIDE_CENTS = 20;
+/** ...see VOICE_GLIDE_CENTS (dB/s; strums: 95% under 30, all under 45). */
+const VOICE_GLIDE_FADE_DB_PER_S = 30;
+/**
+ * ...and its level dies evenly: at most about 9.5 dB in any 50 ms of the stretch. A syllable
+ * ending in it drops 8-24 dB in 50 ms. A drop of more than this (dB) is a voice.
+ */
+const VOICE_DROP_DB = 12;
+const VOICE_DROP_S = 0.05;
+/** A level rising faster than this across the stretch (dB/s) is not a strum dying away. */
+const VOICE_RISE_DB_PER_S = 40;
 /** One harmonic series explaining this share of the sound is a single note, not a chord. */
 const SINGLE_SERIES_SHARE = 0.85;
 /** Over a chord still ringing, a new strum re-excites a string by this much (dB): a knock on
@@ -156,6 +184,12 @@ const RESTRIKE_RISE_DB = 3;
 const RESTRIKE_LIFT_DB = 2;
 /** The re-excitation check applies to onsets at least this long after the previous (s). */
 const RESTRIKE_AFTER_S = 0.6;
+/** An unplayed string ringing before a strum was struck again if one of its own partials
+ * rises this much (dB) at the strum (M3 carry-over c). */
+const STRUCK_AGAIN_RISE_DB = 3;
+/** ...or if the phase of one of them moved by more than this (radians, 45°) from where a
+ * string ringing on would be. */
+const STRUCK_AGAIN_TURN = Math.PI / 4;
 /** A single pluck: at least this many clear pitch readings. */
 const SINGLE_READINGS = 4;
 const RING = 1 << 18; // about 5.5 s at 48 kHz
@@ -186,6 +220,11 @@ function inSeries(midi: number, root: number): boolean {
   return SERIES_SEMITONES.includes(midi - root);
 }
 
+/** The notes a shape plays (MIDI). */
+function notesOf(shape: ShapeSpec): number[] {
+  return shape.frets.flatMap((f, s) => (f === null || f === undefined ? [] : [OPEN_MIDI[s]! + f]));
+}
+
 export class ChordTracker {
   private readonly sampleRate: number;
   private readonly kind: AnalyseOptions['kind'];
@@ -212,6 +251,8 @@ export class ChordTracker {
   private readonly hann = new Float64Array(ASSIST_WINDOW);
   /** The input's background spectrum (kept by the Detector, shared across targets). */
   private background: BackgroundModel | null = null;
+  /** The notes of the chord expected before this one (carry-over c). */
+  private lastNotes: number[] = [];
 
   constructor(sampleRate: number, target: ChordTarget, kind: AnalyseOptions['kind'] = 'usb-amp') {
     this.sampleRate = sampleRate;
@@ -223,6 +264,8 @@ export class ChordTracker {
   }
 
   setTarget(target: ChordTarget): void {
+    if (target.expected.name !== this.target.expected.name)
+      this.lastNotes = notesOf(this.target.expected);
     this.earlier =
       target.fromFrame !== undefined && this.partialHz.length && this.target !== target
         ? { target: this.target, partialHz: this.partialHz, until: target.fromFrame }
@@ -424,13 +467,16 @@ export class ChordTracker {
     return joined > 0;
   }
 
-  /** Energy (dB, per sample) at each played string's partials, through a Hann window. */
-  private stringLevels(x: Float32Array): number[] {
+  /**
+   * Energy (dB, per sample) at each played string's partials (or at each list of `lists`),
+   * through a Hann window.
+   */
+  private stringLevels(x: Float32Array, lists: number[][] = this.partialHz): number[] {
     const n = x.length;
     const windowed = new Float64Array(n);
     for (let i = 0; i < n; i++)
       windowed[i] = x[i]! * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)));
-    return this.partialHz.map((list) => {
+    return lists.map((list) => {
       let total = 0;
       for (const hz of list) {
         const k = 2 * Math.cos((2 * Math.PI * hz) / this.sampleRate);
@@ -503,7 +549,7 @@ export class ChordTracker {
     return x;
   }
 
-  private analyse(from: number, to: number): ChordAnalysis | null {
+  private analyse(from: number, to: number, ringingOn: number[] = []): ChordAnalysis | null {
     const x = this.stretch(from, to);
     if (!x) return null;
     return analyseChord(x, this.target.expected, this.target.candidates, {
@@ -512,7 +558,78 @@ export class ChordTracker {
       kind: this.kind,
       background: this.background?.current ?? null,
       humHz: this.humHz,
+      ringingOn,
     });
+  }
+
+  /**
+   * Of the extra strings found in a strum, those that were already ringing before its onset
+   * and were not struck again: the open A string of an A chord, still ringing after the
+   * change to D, is not an extra string of the D (M3 carry-over c: one-minute A↔D said
+   * "Extra string rang" on half the D strums).
+   *
+   * A string left ringing carries on: each of its own partials keeps its frequency and phase
+   * and only dies away. A string struck again restarts with a new phase (and often a jump in
+   * level). So for each own partial, clear in the 220 ms before the onset and in the first
+   * 250 ms of the stretch (after the strum's last string): its frequency is measured before,
+   * and the phase of both windows at that frequency is compared on the capture clock. The
+   * string rang on only if every such partial kept its phase (within 45°) and didn't rise by
+   * 3 dB. Partials another note of this chord or of the chord expected before it also makes
+   * are left out (an A chord's open high E is the open A's 3rd harmonic).
+   */
+  private notStruckAgain(extras: number[], onset: number, from: number, to: number): number[] {
+    const b0 = onset - this.s(0.25);
+    const b1 = onset - this.s(0.03);
+    const a1 = Math.min(to, from + this.s(0.25));
+    const before = this.stretch(b0, b1);
+    if (!before || !extras.length || a1 - from < this.s(0.1)) return [];
+    const notes = notesOf(this.target.expected);
+    const spec = new Spectrum(before, this.sampleRate, this.floorDb);
+    // A phase means something 12 dB over the input's noise floor in the window's narrow band
+    // (white noise of RMS σ measures σ²·(3/8)/n here).
+    const noise = Math.max(-100, this.floorDb) + 10 * Math.log10(0.375 / (b1 - b0)) + 12;
+    return extras.filter((s) => {
+      const open = OPEN_MIDI[s]!;
+      const others = [...notes, ...this.lastNotes.filter((m) => m !== open)];
+      let kept = 0;
+      for (const p of partialsOf(open, others, this.humHz)) {
+        if (!p.own) continue;
+        const peak = spec.peakNear(p.hz, TOLERANCE_CENTS);
+        if (!peak.peak) continue;
+        const x = this.phasor(b0, b1, peak.hz);
+        const y = this.phasor(from, a1, peak.hz);
+        if (x.db < noise || y.db < noise) continue;
+        let turn = Math.abs(y.phase - x.phase) % (2 * Math.PI);
+        if (turn > Math.PI) turn = 2 * Math.PI - turn;
+        if (y.db - x.db >= STRUCK_AGAIN_RISE_DB || turn > STRUCK_AGAIN_TURN) return false;
+        kept++;
+      }
+      // Nothing clear before the onset: it was struck now.
+      return kept > 0;
+    });
+  }
+
+  /**
+   * One frequency's level (dB per sample, as stringLevels) and phase over [from, to) through
+   * a Hann window, with the phase taken on the capture clock: a sinusoid that carries on
+   * has the same phase in any window.
+   */
+  private phasor(from: number, to: number, hz: number): { db: number; phase: number } {
+    const n = to - from;
+    const w = (2 * Math.PI * hz) / this.sampleRate;
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < n; i++) {
+      const f = from + i;
+      const v = this.ring[f & (RING - 1)]! * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)));
+      const angle = w * f;
+      re += v * Math.cos(angle);
+      im -= v * Math.sin(angle);
+    }
+    return {
+      db: 10 * Math.log10((re * re + im * im) / (n * n) + 1e-30),
+      phase: Math.atan2(im, re),
+    };
   }
 
   private levelDb(from: number, to: number): number {
@@ -526,8 +643,12 @@ export class ChordTracker {
   }
 
   private judge(p: Pending, from: number, to: number): StrumResult | null {
-    const analysis = this.analyse(from, to);
+    let analysis = this.analyse(from, to);
     if (!analysis) return null;
+    // Extra strings that only ring on from before the strum are not extra (carry-over c).
+    const extras = analysis.strings.flatMap((st, s) => (st === 'extra' ? [s] : []));
+    const ringingOn = this.notStruckAgain(extras, p.frame, from, to);
+    if (ringingOn.length) analysis = this.analyse(from, to, ringingOn) ?? analysis;
     const riseDb = this.riseAt(p.frame);
     if (analysis.driven && riseDb < DRIVEN_MIN_RISE_DB) return null;
     // (A clear pitch on a mains hum harmonic is the hum, not a voice or the guitar.)
@@ -559,8 +680,13 @@ export class ChordTracker {
     // A voice (speech, humming, singing, a whistle; validation round 2), never a chord:
     // - it fades much faster than a string (a syllable ends), or falls far below its peak, or
     //   rises again after falling (the next syllable);
+    //   or drops sharply somewhere (a syllable ending), or rises across it (one starting);
     let voice =
-      fade > VOICE_FADE_DB_PER_S || shape.dip > VOICE_DIP_DB || shape.reRise > VOICE_RERISE_DB;
+      fade > VOICE_FADE_DB_PER_S ||
+      shape.dip > VOICE_DIP_DB ||
+      shape.reRise > VOICE_RERISE_DB ||
+      this.sharpestDrop(from, to) > VOICE_DROP_DB ||
+      fade < -VOICE_RISE_DB_PER_S;
     if (readings.length) {
       const hz = median(readings.map((r) => r.reading.hz));
       const exact = 69 + 12 * Math.log2(hz / 440);
@@ -601,8 +727,15 @@ export class ChordTracker {
         range <= STEADY_CENTS &&
         lengthS >= FADE_MIN_S &&
         fade < SUNG_DB_PER_S;
+      // - a clear pitch that glides further than a chord's ever wobbles (a spoken syllable);
+      const third = Math.floor(path.length / 3);
+      const glide =
+        smooth &&
+        third >= 2 &&
+        Math.abs(median(path.slice(-third)) - median(path.slice(0, third))) > VOICE_GLIDE_CENTS &&
+        fade > VOICE_GLIDE_FADE_DB_PER_S;
       voice ||=
-        (smooth && fade < HELD_DB_PER_S && !drivenChord) ||
+        ((glide || (smooth && fade < HELD_DB_PER_S)) && !drivenChord) ||
         (readings.length >= OFF_CHORD_READINGS && off > readings.length / 2);
     }
     // A string heard that is neither that pitch nor one of its harmonics is a second note:
@@ -649,6 +782,17 @@ export class ChordTracker {
     if (!this.enoughEvidence(analysis) || (!analysis.driven && !this.restruck(p.frame)))
       return null;
     return result;
+  }
+
+  /** The largest fall in level over VOICE_DROP_S anywhere in [from, to), 10 ms blocks (dB). */
+  private sharpestDrop(from: number, to: number): number {
+    const block = this.s(0.01);
+    const span = Math.round(VOICE_DROP_S / 0.01);
+    const env: number[] = [];
+    for (let f = from; f + block <= to; f += block) env.push(this.levelDb(f, f + block));
+    let drop = 0;
+    for (let k = 0; k + span < env.length; k++) drop = Math.max(drop, env[k]! - env[k + span]!);
+    return drop;
   }
 
   /**
@@ -715,7 +859,8 @@ export class ChordTracker {
     a.strings.forEach((st, s) => {
       if (frets[s] === null || frets[s] === undefined) return;
       if (like && like.frets[s] !== frets[s]) return;
-      if (st === 'unsure' && (a.unsureWhy[s] === 'overlap' || a.unsureWhy[s] === 'mic-low')) return;
+      const why = a.unsureWhy[s];
+      if (st === 'unsure' && (why === 'overlap' || why === 'mic-low' || why === 'buried')) return;
       if (!faultDetectable(frets, s, this.kind ?? 'usb-amp') && st !== 'heard') return;
       judgeable++;
       if (st === 'heard') heard++;

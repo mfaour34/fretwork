@@ -175,6 +175,39 @@ describe('Store reads and writes', () => {
     });
   });
 
+  it('keeps song results (M4) and still reads progress files written before them', async () => {
+    const store = makeStore();
+    // An M3 file: no songs list.
+    await mkdir(join(root, 'profiles', 'p1', 'progress'), { recursive: true });
+    await writeFile(
+      join(root, 'profiles', 'p1', 'progress', 'chords.json'),
+      JSON.stringify({ schemaVersion: 1, chords: [], pairs: [] }),
+    );
+    expect((await store.readProfile('p1', 'chordProgress')).songs).toBeUndefined();
+    const songs = [
+      {
+        id: 'ode-to-joy',
+        lastPlayedAt: NOW.toISOString(),
+        completed: true,
+        bestScore: 80,
+        lastScore: 70,
+        plays: 2,
+        title: 'Ode to Joy',
+      },
+    ];
+    await store.writeProfile('p1', 'chordProgress', { schemaVersion: 1, chords: [], songs });
+    expect((await makeStore().readProfile('p1', 'chordProgress')).songs).toEqual(songs);
+    // A malformed songs list is refused, not written.
+    await expect(
+      store.writeProfile('p1', 'chordProgress', {
+        schemaVersion: 1,
+        chords: [],
+        songs: [{ id: 3 }] as never,
+      }),
+    ).rejects.toThrow(StoreError);
+    expect((await makeStore().readProfile('p1', 'chordProgress')).songs).toEqual(songs);
+  });
+
   it('remembers the active player across restarts', async () => {
     await makeStore().ensureProfiles();
     expect((await makeStore().getActiveProfile()).id).toBe('p1');

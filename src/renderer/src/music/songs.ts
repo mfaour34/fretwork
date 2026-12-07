@@ -2,7 +2,8 @@
 // unlocks once the player's mastered chords cover its chords. The app never fetches tabs:
 // for the songs that aren't ours, the player imports their own Guitar Pro file (M4).
 // The bundled lessons (plan 9.6) are our own alphaTex arrangements of public-domain tunes,
-// in lessons/*.atex; M4 plays them.
+// in lessons/*.atex; M4 plays them. House of the Rising Sun and Greensleeves use the easy F
+// (Fmaj7, a song-only shape): it is listed under newChords, so it doesn't lock them.
 
 import { CHORD_PATH, type ChordName } from './chords';
 
@@ -10,7 +11,13 @@ export interface SongInfo {
   id: string;
   title: string;
   artist: string;
+  /** The chord-path chords the song needs: it unlocks once all of them are mastered. */
   chords: ChordName[];
+  /**
+   * Song-only shapes the song brings in itself (chords.ts SONG_CHORD_NAMES, e.g. Fmaj7, the
+   * easy F). Shown with a chord box when they come up; not needed to unlock the song.
+   */
+  newChords?: ChordName[];
   /** Bundled lesson (our own arrangement), or a song the player brings as a Guitar Pro file. */
   source: 'lesson' | 'your-file';
   /** One line: why it's a good song, or how it's played. */
@@ -34,6 +41,48 @@ export const LESSONS: readonly SongInfo[] = [
     chords: ['G', 'C', 'D'],
     source: 'lesson',
     note: 'A short melody, then a G-family strum',
+  },
+  {
+    id: 'happy-birthday',
+    title: 'Happy Birthday',
+    artist: 'Traditional',
+    chords: ['G', 'D', 'C'],
+    source: 'lesson',
+    note: 'Short and useful: the tune, then three strums a bar on G, D and C',
+  },
+  {
+    id: 'amazing-grace',
+    title: 'Amazing Grace',
+    artist: 'Traditional',
+    chords: ['G', 'C', 'D'],
+    source: 'lesson',
+    note: 'A slow waltz: the tune, then three strums a bar',
+  },
+  {
+    id: 'greensleeves',
+    title: 'Greensleeves',
+    artist: 'Traditional',
+    chords: ['Am', 'G', 'E'],
+    newChords: ['Fmaj7'],
+    source: 'lesson',
+    note: 'The tune, then a bass note and a strum in 6/8; brings in the easy F',
+  },
+  {
+    id: 'scarborough-fair',
+    title: 'Scarborough Fair',
+    artist: 'Traditional',
+    chords: ['Am', 'G', 'C', 'D', 'Em'],
+    source: 'lesson',
+    note: 'A minor-key waltz with five chords',
+  },
+  {
+    id: 'house-of-the-rising-sun',
+    title: 'House of the Rising Sun',
+    artist: 'Traditional',
+    chords: ['Am', 'C', 'D', 'E'],
+    newChords: ['Fmaj7'],
+    source: 'lesson',
+    note: 'One string at a time in 6/8, and your first F (the easy F)',
   },
 ];
 

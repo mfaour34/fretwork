@@ -50,17 +50,29 @@ export function detectStrums(
   chord: ChordName,
   kind: 'usb-amp' | 'mic',
   set: readonly ChordName[] = [],
-  /** The drill opens (the target is set) this long after the input (s). */
-  { targetAtS = 0 }: { targetAtS?: number } = {},
+  {
+    targetAtS = 0,
+    changes = [],
+  }: {
+    /** The drill opens (the target is set) this long after the input (s). */
+    targetAtS?: number;
+    /** Later target changes, in time order (one-minute changes: the next chord of the pair). */
+    changes?: readonly { atS: number; chord: ChordName }[];
+  } = {},
 ): StrumResult[] {
   const detector = new Detector({ sampleRate, levelEveryHops: 8 });
   const target = { ...targetFor(chord, set), kind };
   let targetSet = false;
+  let next = 0;
   const out: StrumResult[] = [];
   for (let s = 0; s < x.length; s += 128) {
     if (!targetSet && s >= targetAtS * sampleRate) {
       detector.setChordTarget(target);
       targetSet = true;
+    }
+    while (targetSet && next < changes.length && s >= changes[next]!.atS * sampleRate) {
+      detector.setChordTarget({ ...targetFor(changes[next]!.chord, set), kind });
+      next++;
     }
     for (const e of detector.push(x.subarray(s, Math.min(x.length, s + 128)), s)) {
       if (e.type === 'strum') out.push(e.strum);
