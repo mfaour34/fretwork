@@ -69,13 +69,13 @@ export class PracticeClock {
   }
 
   /**
-   * Saves the whole seconds counted so far. `final` also rounds the last part second (when
-   * leaving the screen).
+   * Saves the whole seconds counted so far. `final` (leaving the screen) drops the last part
+   * second, so many quick screen changes can never add time that wasn't practised.
    */
   flush(now: number, final = false): void {
     if (!this.kind) return;
     this.advance(now);
-    const seconds = final ? Math.round(this.pendingMs / 1000) : Math.floor(this.pendingMs / 1000);
+    const seconds = Math.floor(this.pendingMs / 1000);
     if (seconds > 0) this.save(this.kind, seconds, now);
     this.pendingMs = final ? 0 : this.pendingMs - seconds * 1000;
   }

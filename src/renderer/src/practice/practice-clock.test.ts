@@ -76,12 +76,25 @@ describe('practice clock', () => {
     expect(saved).toEqual([['oneMinute', 2]]);
     expect(c.unsavedMs(2500)).toBe(500);
     c.activity(4700);
-    c.setKind('drill', 4700); // leaving: 2.7 s left, rounded
+    c.setKind('drill', 4700); // leaving: 2.7 s left, the part second is dropped
     expect(saved).toEqual([
       ['oneMinute', 2],
-      ['oneMinute', 3],
+      ['oneMinute', 2],
     ]);
     expect(c.currentKind).toBe('drill');
+  });
+
+  it('never adds time with many quick screen changes', () => {
+    const { c, saved } = clock();
+    let t = 0;
+    c.setKind('drill', t);
+    for (let i = 0; i < 100; i++) {
+      c.activity(t);
+      t += 600;
+      c.setKind(i % 2 ? 'drill' : 'song', t);
+    }
+    const total = saved.reduce((s, [, sec]) => s + sec, 0);
+    expect(total).toBeLessThanOrEqual(60);
   });
 
   it('gives each screen its own time', () => {

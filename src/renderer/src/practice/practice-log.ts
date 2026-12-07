@@ -124,9 +124,11 @@ export function weekSummary(doc: ChordProgressDoc, now: Date): WeekSummary {
     streak++;
     k++;
   }
+  const daysPractised = days.filter((d) => d.seconds > 0).length;
   return {
-    minutes: Math.round(seconds / 60),
-    days: days.filter((d) => d.seconds > 0).length,
+    // A day with any practice shows at least 1 minute in the chart, so the week does too.
+    minutes: Math.max(daysPractised > 0 ? 1 : 0, Math.round(seconds / 60)),
+    days: daysPractised,
     streak,
   };
 }
