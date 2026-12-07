@@ -117,13 +117,59 @@ describe('calibration', () => {
   it('never saves a wrong-sign latency, whatever the true delay', () => {
     const clicks = clickTimes(1);
     const jitter = [6, -4, 9, -7, 2, -10, 5, -1];
-    // Up to 600 ms (MATCH_LATE_S); beyond that a pluck would sit nearer the next click.
-    for (let latency = -50; latency <= 600; latency += 10) {
+    // From a player 150 ms early to more than a beat late (667 ms at 90 bpm).
+    for (let latency = -140; latency <= 700; latency += 10) {
       const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (latency + j) / 1000);
       const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
       if (r.ok) expect(Math.abs(r.latencyMs - (latency + mean(jitter)))).toBeLessThan(0.01);
-      else expect(latency < -50 + 10 || latency > LATENCY_RANGE_MS.max - 10).toBe(true);
+      else expect(latency > LATENCY_RANGE_MS.max - 10).toBe(true);
     }
+  });
+
+  // M2 re-validation: an early player was read as 586 ms late, and a true 640 ms (about one
+  // beat) was saved as -27 ms.
+  it('handles a player 80 ms early', () => {
+    const clicks = clickTimes(1);
+    const jitter = [6, -4, 9, -7, 2, -10, 5, -1];
+    const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (-80 + j) / 1000);
+    const r = calibrate(onsets, clicks, { maxJitterMs: 25 });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.latencyMs).toBeCloseTo(-80 + mean(jitter), 6);
+  });
+
+  it('rejects a true 640 ms (about one beat) as too late, never as negative', () => {
+    const clicks = clickTimes(1);
+    const jitter = [6, -4, 9, -7, 2, -10, 5, -1];
+    const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (640 + j) / 1000);
+    const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
+    expect(r).toMatchObject({ ok: false, reason: 'too-late' });
+    if (!r.ok) expect(r.latencyMs!).toBeGreaterThan(600);
+  });
+
+  it('mic with speakers: loopback recovers a known latency from the clicks themselves', () => {
+    // The mic hears each click 137 ms later (speaker and mic delay), in webcam-mic noise.
+    const latency = 0.137;
+    const clicks = clickTimes(0.8);
+    const x = new Float32Array(Math.round((clicks[clicks.length - 1]! + 1) * SR));
+    addNoise(x, 10 ** (-66 / 20) * Math.sqrt(3));
+    clicks.forEach((c, k) => {
+      const start = Math.round((c + latency + (k % 3) * 0.0004) * SR);
+      for (let i = 0; i < 0.04 * SR; i++) {
+        const t = i / SR;
+        x[start + i] =
+          x[start + i]! + 0.05 * Math.exp(-t / 0.008) * Math.sin(2 * Math.PI * 1500 * t);
+      }
+    });
+    const heard = analyseRecording(x, SR).transients;
+    expect(heard).toHaveLength(clicks.length);
+    const r = calibrate(heard, clicks, { countIn: 0, minMatched: 8, maxJitterMs: 8 });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(Math.abs(r.latencyMs - 137.4)).toBeLessThan(1);
+    expect(r.jitterMs).toBeLessThan(1);
+    expect(
+      retryMessage({ ...r, ok: false, reason: 'too-few', latencyMs: null }, { loopback: true }),
+    ).toMatch(/speakers/);
   });
 
   it('rejects a latency out of range, kindly, suggesting wired headphones', () => {

@@ -6,26 +6,29 @@
 // - Flux: the sum of each bin's rise, in dB above the noise floor (20·log10(1 + |X| / N)),
 //   against the spectrum two frames back after a 3-bin maximum filter over frequency (as
 //   in SuperFlux, Böck & Widmer 2013). Measuring in dB above the floor makes the numbers
-//   mean the same on a -90 dB amp input and a -50 dB webcam mic. Comparing with a
-//   frequency-smeared, slightly older spectrum keeps vibrato and tremolo on a held note
-//   (energy moving smoothly between neighbouring bins and frames) from looking like new
-//   attacks, while a strum over ringing strings raises many bins at once.
+//   mean the same on a -90 dB amp input and a -50 dB webcam mic. The floor (level.ts) is
+//   learned only while nobody plays; until it is known, the hiss in the 3-5 kHz band (where
+//   ringing strings hardly reach) stands in for it. Comparing with a frequency-smeared,
+//   slightly older spectrum keeps vibrato and tremolo on a held note (energy moving
+//   smoothly between neighbouring bins and frames) from looking like new attacks, while a
+//   strum over ringing strings raises many bins at once.
 // - Candidates: a local maximum of the flux that stands clearly above its recent average
 //   (the adaptive threshold), or a quick 6 dB jump in energy (a soft pluck that changes the
 //   spectrum little) if the bins that carry sound also rose by 2.3 dB on average (the
 //   stability check: tremolo raises them less than that per frame).
-// - A candidate counts if it is at least 150 ms after the previous onset (a slow strum
-//   takes up to about 150 ms across the six strings), its attack is 12 dB above the noise
-//   floor, it is not quieter afterwards than before (a palm stop), and it still sounds
-//   100-150 ms later (a knock or brush has died away by then).
+// - A candidate counts if it is far enough after the previous onset (ONSET_PROFILES:
+//   220 ms for chords, 90 ms for notes), its attack is 12 dB above the noise floor, it is
+//   not quieter afterwards than before (a palm stop), and it still sounds 100-150 ms later
+//   (a knock or brush has died away by then; very short notes, fading within about 100 ms,
+//   are dropped too).
 // - Its time is refined as in spike 3: the first sample above a quarter of the attack's peak
 //   (or, over a string that is still ringing, clearly above what rang before).
 // Each onset carries its exact frame number on the capture clock. Onsets come out about
 // 160 ms after the attack, once the sustain check has seen enough.
 
 import { Fft } from './fft';
-import { FLOOR_HOLD_S, MIN_FLOOR_DB, RunningFloor } from './level';
-import { toDb } from './stats';
+import { NoiseFloor } from './level';
+import { percentile, toDb } from './stats';
 
 export interface Onset {
   /** Frame on the capture AudioContext clock (seconds = frame / sampleRate). */
@@ -34,13 +37,32 @@ export interface Onset {
   peakDb: number;
 }
 
+/**
+ * How close together two onsets may be, by use (M3 and M4 pick one):
+ * - chords (M2 Setup, M3 chord drill and one-minute changes): 220 ms. A beginner's slow
+ *   strum spreads the six strings over up to about 200 ms (about 40 ms per string) and must
+ *   count once, while strumming every 250 ms (eighth notes at 120 bpm) must still count every
+ *   strum. Slower strums than that split in two; M3 can merge onsets of the same chord.
+ * - notes (M4 songs): 90 ms, so single notes up to about 10 a second are all heard.
+ * M2 validation tried telling "the next string of the same strum" from "a new strum"
+ * inside a longer window (a level dip, or new partials versus partials already sounding);
+ * with the strings still ringing that lost strums at 250 ms, so the rule is time only.
+ */
+export const ONSET_PROFILES = {
+  chords: { minGapMs: 220 },
+  notes: { minGapMs: 90 },
+} as const;
+export type OnsetProfile = keyof typeof ONSET_PROFILES;
+
 export interface OnsetOptions {
   /** How far above the noise floor the attack's 1 ms energy must reach. */
   aboveFloorDb?: number;
-  /** No second onset within this time. */
-  minGapMs?: number;
+  /** Gap and merge rules (default: chords). */
+  profile?: OnsetProfile;
   /** For tuning: each frame's flux, centre (samples since the start) and mean bin rise. */
   onFrame?: (flux: number, centre: number, meanRise: number) => void;
+  /** For tuning: the spectral crest (dB) of the first quarter second. */
+  onStart?: (crestDb: number) => void;
 }
 
 const FFT_SIZE = 1024;
@@ -64,6 +86,12 @@ const NOISE_HEADROOM = 4; // noise maps to about 20·log10(1 + 1/4) ≈ 2 dB per
 const RING = 1 << 15; // samples kept (about 680 ms at 48 kHz)
 const ENV_RING = 1 << 12; // 1 ms energies kept (about 4 s)
 const FRAME_RING = 256;
+/** Frames of the 3-5 kHz band kept for the hiss estimate (about 2 s). */
+const HF_FRAMES = 376;
+/** Spectral crest (loudest bin over the median bin, dB) above which the start is tonal. */
+const TONAL_CREST_DB = 30;
+/** The start is judged over this long (s), just before the noise floor's first estimate. */
+const START_S = 0.24;
 
 export class OnsetDetector {
   private readonly sampleRate: number;
@@ -71,10 +99,11 @@ export class OnsetDetector {
   private readonly aboveFloorDb: number;
   private readonly minGap: number;
   private readonly onFrame: OnsetOptions['onFrame'];
+  private readonly onStart: OnsetOptions['onStart'];
   private readonly ring = new Float32Array(RING);
   private readonly power = new Float64Array(ENV_RING);
-  /** 20th percentile of the 1 ms levels over the last 5 s while nobody plays. */
-  private readonly floor = new RunningFloor(5000, 0.2, 100);
+  /** 20th percentile of the 1 ms levels over the last 5 s while nobody plays (level.ts). */
+  private readonly floor = new NoiseFloor(5000, 0.2, 100);
   private readonly fft = new Fft(FFT_SIZE);
   private readonly window = new Float64Array(FFT_SIZE);
   private readonly loBin: number;
@@ -95,18 +124,24 @@ export class OnsetDetector {
   private blockSum = 0;
   private blockN = 0;
   private lastOnset = -Infinity; // sample index since origin
-  /** No floor learning until this sample (someone is playing). */
-  private holdFloorUntil = -1;
+  /** Mean 3-5 kHz magnitude per frame: hiss shows there, ringing strings hardly do. */
+  private readonly hf = new Float64Array(HF_FRAMES);
+  private hfNoise = 0;
+  private readonly hfLo: number;
+  private readonly startCrests: number[] = [];
+  private startJudged = false;
+  private tonalStart = false;
 
   constructor(
     sampleRate: number,
-    { aboveFloorDb = 12, minGapMs = 150, onFrame }: OnsetOptions = {},
+    { aboveFloorDb = 12, profile = 'chords', onFrame, onStart }: OnsetOptions = {},
   ) {
     this.sampleRate = sampleRate;
     this.h = Math.max(1, Math.round(sampleRate / 1000));
     this.aboveFloorDb = aboveFloorDb;
-    this.minGap = (minGapMs / 1000) * sampleRate;
+    this.minGap = (ONSET_PROFILES[profile].minGapMs / 1000) * sampleRate;
     this.onFrame = onFrame;
+    this.onStart = onStart;
     let sumW2 = 0;
     for (let i = 0; i < FFT_SIZE; i++) {
       const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / FFT_SIZE);
@@ -116,12 +151,18 @@ export class OnsetDetector {
     this.noiseScale = Math.sqrt(sumW2);
     this.loBin = Math.max(1, Math.floor((60 * FFT_SIZE) / sampleRate));
     this.hiBin = Math.min(FFT_SIZE / 2 - 2, Math.ceil((5000 * FFT_SIZE) / sampleRate));
+    this.hfLo = Math.floor((3000 * FFT_SIZE) / sampleRate);
     this.mags = Array.from({ length: LAG + 1 }, () => new Float64Array(FFT_SIZE / 2));
   }
 
-  /** The noise floor of the 1 ms levels, at least MIN_FLOOR_DB (NaN at first). */
+  /** The noise floor of the 1 ms levels (dBFS, at least -100). */
   get floorDb(): number {
     return this.floor.db;
+  }
+
+  /** The input opened on a tonal sound: strings already ringing (or a hum). */
+  get openedOnSound(): boolean {
+    return this.tonalStart;
   }
 
   /** Feed consecutive samples; `startFrame` is the frame of x[0]. Returns new onsets. */
@@ -140,12 +181,13 @@ export class OnsetDetector {
         const p = this.blockSum / this.h;
         this.power[this.envCount & (ENV_RING - 1)] = p;
         this.envCount++;
-        if (this.written > this.holdFloorUntil) this.floor.push(10 * Math.log10(p + 1e-24));
+        this.floor.push(10 * Math.log10(p + 1e-24), this.written / this.sampleRate);
         this.blockSum = 0;
         this.blockN = 0;
       }
       if (this.written >= FFT_SIZE && this.written % FLUX_HOP === 0) {
         this.spectrumFrame();
+        if (!this.startJudged && this.written >= START_S * this.sampleRate) this.judgeStart();
         while (this.nextCandidate + ahead < this.frames) {
           const onset = this.evaluate(this.nextCandidate++);
           if (onset) out.push(onset);
@@ -177,11 +219,11 @@ export class OnsetDetector {
     let active = 0;
     let activeRise = 0;
     if (n >= LAG) {
-      const floorDb = Math.max(
-        FLUX_MIN_FLOOR_DB,
-        Number.isNaN(this.floorDb) ? MIN_FLOOR_DB : this.floorDb,
-      );
-      const noise = 10 ** (floorDb / 20) * this.noiseScale * NOISE_HEADROOM;
+      const floorDb = Math.max(FLUX_MIN_FLOOR_DB, this.floorDb);
+      // The noise reference: the learned floor, or the hiss in the 3-5 kHz band if that is
+      // higher (the floor may not have been learned yet: an input that opened while strings
+      // rang starts at -100 dB).
+      const noise = Math.max(10 ** (floorDb / 20) * this.noiseScale, this.hfNoise) * NOISE_HEADROOM;
       const prev = this.mags[(n - LAG) % (LAG + 1)]!;
       for (let k = this.loBin; k <= this.hiBin; k++) {
         const before = Math.max(prev[k - 1]!, prev[k]!, prev[k + 1]!);
@@ -193,6 +235,16 @@ export class OnsetDetector {
         }
       }
     }
+    if (!this.startJudged) {
+      const band = Array.from(mag.subarray(this.loBin, this.hiBin + 1)).sort((a, b) => a - b);
+      const med = band[band.length >> 1]!;
+      this.startCrests.push(20 * Math.log10((band[band.length - 1]! + 1e-20) / (med + 1e-20)));
+    }
+    let hfSum = 0;
+    for (let k = this.hfLo; k <= this.hiBin; k++) hfSum += mag[k]!;
+    this.hf[n % HF_FRAMES] = hfSum / (this.hiBin - this.hfLo + 1);
+    if (n % 16 === 0)
+      this.hfNoise = percentile(this.hf.subarray(0, Math.min(n + 1, HF_FRAMES)), 0.1);
     const centre = start + FFT_SIZE / 2;
     const meanRise = activeRise / Math.max(active, 8);
     this.flux[n % FRAME_RING] = flux;
@@ -200,6 +252,22 @@ export class OnsetDetector {
     this.centres[n % FRAME_RING] = centre;
     this.onFrame?.(flux, centre, meanRise);
     this.frames++;
+  }
+
+  /**
+   * Did the input open on the guitar? A ringing string has a few strong harmonics far above
+   * the rest of the spectrum; room noise and amp hiss are spread out. If so, the first
+   * levels are not the noise floor.
+   */
+  private judgeStart(): void {
+    this.startJudged = true;
+    const crests = [...this.startCrests].sort((a, b) => a - b);
+    const crest = crests[crests.length >> 1] ?? 0;
+    this.onStart?.(crest);
+    if (crest > TONAL_CREST_DB) {
+      this.tonalStart = true;
+      this.floor.markSoundAtStart();
+    }
   }
 
   /** True if frame c is a clear peak of the flux: the adaptive threshold. */
@@ -263,7 +331,7 @@ export class OnsetDetector {
     const s = this.refine(centre);
     if (s.at - this.lastOnset < this.minGap) return null;
     this.lastOnset = s.at;
-    this.holdFloorUntil = s.at + FLOOR_HOLD_S * this.sampleRate;
+    this.floor.noteAttack(s.at / this.sampleRate);
     return { frame: this.origin! + s.at, peakDb: toDb(s.peak) };
   }
 

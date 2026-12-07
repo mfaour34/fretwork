@@ -1,5 +1,7 @@
-// Setup step 3: "Play the thickest string on each click". Eight clicks on the capture
-// clock; the plucks give this input's latency and jitter (dsp/calibration.ts).
+// Setup step 3: latency calibration on eight clicks scheduled on the capture clock
+// (dsp/calibration.ts). Amp, or mic with headphones: "Play the thickest string on each
+// click". Mic with speakers: the mic would hear the clicks anyway, so the player stays
+// quiet and the clicks themselves are measured (loopback), without the player's timing.
 
 import { useEffect, useRef, useState } from 'react';
 import type { InputProfile } from '../../../../shared/model';
@@ -8,10 +10,10 @@ import {
   COUNT_IN_CLICKS,
   type CalibrationOutcome,
   MAX_JITTER_MS,
+  LAG_MAX_S,
   MIN_MATCHED,
   calibrate,
   clickTimes,
-  MATCH_LATE_S,
   matchClicks,
   retryMessage,
 } from '../../audio/dsp/calibration';
@@ -36,6 +38,9 @@ export interface CalibrateProps {
 }
 
 export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: CalibrateProps) {
+  const loopback = kind === 'mic' && output === 'speakers';
+  // Loopback hears every click, the count-in too.
+  const countIn = loopback ? 0 : COUNT_IN_CLICKS;
   const status = useInputStatus();
   const [run, setRun] = useState<Run>({ state: 'idle' });
   const [saving, setSaving] = useState(false);
@@ -50,22 +55,23 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
     const ctx = await captureContext();
     const sampleRate = inputManager.openInfo?.sampleRate ?? ctx.sampleRate;
     const clicks = clickTimes(ctx.currentTime + 0.6);
-    const onsets: number[] = [];
+    const sounds: number[] = [];
     clicks.forEach(
-      (t, k) => void scheduleClick(t, { accent: k % 4 === 0, quiet: k < COUNT_IN_CLICKS }),
+      (t, k) =>
+        void scheduleClick(t, { accent: k % 4 === 0, quiet: !loopback && k < COUNT_IN_CLICKS }),
     );
     setRun({ state: 'running', current: -1, matched: [], listening: true });
 
     const unlisten = inputManager.listen((events) => {
       let changed = false;
       for (const e of events) {
-        if (e.type === 'onset') {
-          onsets.push(e.frame / sampleRate);
+        if (e.type === (loopback ? 'transient' : 'onset')) {
+          sounds.push(e.frame / sampleRate);
           changed = true;
         }
       }
       if (changed) {
-        const matches = matchClicks(onsets, clicks, { from: COUNT_IN_CLICKS });
+        const matches = matchClicks(sounds, clicks, { from: countIn });
         const matched = matches.map((m) => m.k - COUNT_IN_CLICKS);
         setRun((r) => (r.state === 'running' ? { ...r, matched } : r));
       }
@@ -74,10 +80,16 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
       const now = ctx.currentTime;
       const current = clicks.filter((t) => t <= now).length - 1 - COUNT_IN_CLICKS;
       setRun((r) => (r.state === 'running' ? { ...r, current, listening: current < 0 } : r));
-      // The last pluck may arrive MATCH_LATE_S after its click; onsets are reported ~160 ms later.
-      if (now > clicks[clicks.length - 1]! + MATCH_LATE_S + 0.3) {
+      // The last sound may arrive LAG_MAX_S after its click; onsets are reported ~160 ms later.
+      if (now > clicks[clicks.length - 1]! + LAG_MAX_S + 0.3) {
         stop();
-        const outcome = calibrate(onsets, clicks, { maxJitterMs: MAX_JITTER_MS[kind] });
+        const outcome = loopback
+          ? calibrate(sounds, clicks, {
+              countIn: 0,
+              minMatched: CALIBRATION_CLICKS,
+              maxJitterMs: MAX_JITTER_MS.loopback,
+            })
+          : calibrate(sounds, clicks, { maxJitterMs: MAX_JITTER_MS[kind] });
         setRun({ state: 'done', outcome });
       }
     }, 50);
@@ -114,17 +126,31 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
     }
   }
 
-  const matched =
-    run.state === 'running' ? run.matched : run.state === 'done' ? run.outcome.matchedClicks : [];
+  // Circles show the eight clicks after the count-in.
+  const matched = (
+    run.state === 'running' ? run.matched : run.state === 'done' ? run.outcome.matchedClicks : []
+  ).map((k) => k - (COUNT_IN_CLICKS - countIn));
   const current = run.state === 'running' ? run.current : -1;
   const done = run.state === 'done' ? run.outcome : null;
   const gone = status.phase !== 'ready';
 
   return (
     <div className="setup-step setup-step--narrow">
-      <h1 className="setup-title">Play the thickest string on each click</h1>
-      <p className="setup-sub">Eight clicks. This makes your timing score fair.</p>
-      <ThickestString />
+      {loopback ? (
+        <>
+          <h1 className="setup-title">Stay quiet while the app listens to the clicks</h1>
+          <p className="setup-sub">
+            The microphone measures how long the clicks take to come back from the speakers. This
+            makes your timing score fair.
+          </p>
+        </>
+      ) : (
+        <>
+          <h1 className="setup-title">Play the thickest string on each click</h1>
+          <p className="setup-sub">Eight clicks. This makes your timing score fair.</p>
+          <ThickestString />
+        </>
+      )}
 
       <div
         className="click-dots"
@@ -144,14 +170,20 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
 
       <p className="setup-status" aria-live="polite">
         {run.state === 'running'
-          ? run.listening
-            ? 'Listen: four clicks, then play'
-            : 'Play on each click'
+          ? loopback
+            ? 'Listening… keep quiet'
+            : run.listening
+              ? 'Listen: four clicks, then play'
+              : 'Play on each click'
           : done && !done.ok
-            ? retryMessage(done)
+            ? retryMessage(done, { loopback })
             : done?.ok
-              ? `Done: ${done.matched} of ${CALIBRATION_CLICKS} plucks heard.`
-              : `Short, sharp plucks work best. At least ${MIN_MATCHED} of the ${CALIBRATION_CLICKS} need to land on the click.`}
+              ? loopback
+                ? 'Done: the microphone heard every click.'
+                : `Done: ${done.matched} of ${CALIBRATION_CLICKS} plucks heard.`
+              : loopback
+                ? 'Turn the speakers to a normal level. The clicks play once.'
+                : `Pluck firmly and let it ring. At least ${MIN_MATCHED} of the ${CALIBRATION_CLICKS} need to land on the click.`}
       </p>
 
       {gone && (

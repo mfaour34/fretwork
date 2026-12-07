@@ -24,7 +24,7 @@ export interface LiveLevel {
   heldDb: number;
   /** Running noise floor, dBFS. */
   floorDb: number;
-  /** The lowest floor since the input opened (after the first second), dBFS. */
+  /** The lowest floor since the input opened (after the first 4 s), dBFS. */
   quietestFloorDb: number | null;
   /** Something well above the floor in the last half second. */
   hearing: boolean;
@@ -393,7 +393,8 @@ export class InputManager {
         const hold = holdPeak(this.held, e.peakDb, now);
         this.held = hold.held;
         const heldDb = hold.shownDb;
-        const settled = now - this.openedAt > 1000;
+        // The floor starts at -100 dB and takes a few seconds to learn the input.
+        const settled = now - this.openedAt > 4000;
         const quietest =
           settled && Number.isFinite(e.floorDb)
             ? Math.min(level.quietestFloorDb ?? Infinity, e.floorDb)

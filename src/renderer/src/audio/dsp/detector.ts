@@ -2,10 +2,11 @@
 // capture worklet sends; the tests run the same code on the spike recordings.
 // Pure: no DOM, no Web Audio.
 
-import { FLOOR_HOLD_S, measureHop, RunningFloor } from './level';
-import { type Onset, OnsetDetector } from './onsets';
+import { measureHop, NoiseFloor } from './level';
+import { type Onset, OnsetDetector, type OnsetProfile } from './onsets';
 import { FRAME_SIZE, type PitchReading, PitchTracker } from './pitch';
 import { type StopTail, StopTailDetector } from './stop-tail';
+import { TransientDetector } from './transients';
 
 /** Analysis hop: 512 samples (plan 2: 2048-sample frames, hop 512). */
 export const HOP = 512;
@@ -35,12 +36,20 @@ export interface TailEvent {
   tail: StopTail;
 }
 
-export type DetectorEvent = LevelEvent | OnsetEvent | TailEvent;
+/** A sharp, short sound (a calibration click heard through a mic). */
+export interface TransientEvent {
+  type: 'transient';
+  frame: number;
+}
+
+export type DetectorEvent = LevelEvent | OnsetEvent | TailEvent | TransientEvent;
 
 export interface DetectorOptions {
   sampleRate: number;
   /** pitchy clarity needed for a pitch (InputProfile.clarityGate). */
   clarityGate?: number;
+  /** Onset gap and merge rules: 'chords' (default; M2, M3) or 'notes' (M4 songs). */
+  onsetProfile?: OnsetProfile;
   /** A level event every this many hops (4 hops is about 43 ms at 48 kHz). */
   levelEveryHops?: number;
 }
@@ -52,18 +61,18 @@ export class Detector {
   private readonly sampleRate: number;
   private readonly clarityGate: number | undefined;
   private readonly levelEveryHops: number;
+  private readonly onsetProfile: OnsetProfile;
   private onsets!: OnsetDetector;
+  private transients!: TransientDetector;
   private pitch!: PitchTracker;
   private tails!: StopTailDetector;
-  private floor!: RunningFloor;
+  private floor!: NoiseFloor;
   private readonly hop = new Float32Array(HOP);
   private hopFill = 0;
   private readonly frameRing = new Float32Array(FRAME_SIZE);
   private readonly frame = new Float32Array(FRAME_SIZE);
   private ringFill = 0;
   private nextFrame: number | null = null;
-  /** The noise floor learns only from hops after this frame (nobody playing). */
-  private holdFloorUntil = -Infinity;
   // Level event accumulators
   private hopsInEvent = 0;
   private eventPeak = -Infinity;
@@ -72,7 +81,13 @@ export class Detector {
   private eventClipped = 0;
   private eventPitch: PitchReading | null = null;
 
-  constructor({ sampleRate, clarityGate, levelEveryHops = 4 }: DetectorOptions) {
+  constructor({
+    sampleRate,
+    clarityGate,
+    levelEveryHops = 4,
+    onsetProfile = 'chords',
+  }: DetectorOptions) {
+    this.onsetProfile = onsetProfile;
     this.sampleRate = sampleRate;
     this.clarityGate = clarityGate;
     this.levelEveryHops = levelEveryHops;
@@ -81,17 +96,17 @@ export class Detector {
 
   private reset(): void {
     const hopsPerSecond = this.sampleRate / HOP;
-    this.onsets = new OnsetDetector(this.sampleRate);
+    this.onsets = new OnsetDetector(this.sampleRate, { profile: this.onsetProfile });
+    this.transients = new TransientDetector(this.sampleRate);
     this.pitch = new PitchTracker(this.sampleRate, this.clarityGate);
     this.tails = new StopTailDetector((HOP / this.sampleRate) * 1000);
-    this.floor = new RunningFloor(10 * hopsPerSecond, 0.05, 8);
+    this.floor = new NoiseFloor(10 * hopsPerSecond, 0.05, 8);
     this.hopFill = 0;
     this.ringFill = 0;
     this.nextFrame = null;
-    this.holdFloorUntil = -Infinity;
   }
 
-  /** The running noise floor (hop RMS, dBFS); NaN before the first hop. */
+  /** The running noise floor (hop RMS, dBFS); -100 until it has learned something. */
   get floorDb(): number {
     return this.floor.db;
   }
@@ -121,10 +136,14 @@ export class Detector {
 
   private feed(x: Float32Array, startFrame: number, events: DetectorEvent[]): void {
     if (this.nextFrame === null) this.nextFrame = startFrame;
+    for (const frame of this.transients.push(x, startFrame))
+      events.push({ type: 'transient', frame });
     for (const onset of this.onsets.push(x, startFrame)) {
       events.push({ type: 'onset', ...onset });
-      this.holdFloorUntil = onset.frame + FLOOR_HOLD_S * this.sampleRate;
+      this.floor.noteAttack(onset.frame / this.sampleRate);
     }
+    // Opened while strings ring: the first levels are the guitar, not the room.
+    if (this.onsets.openedOnSound) this.floor.markSoundAtStart();
     let i = 0;
     while (i < x.length) {
       const n = Math.min(HOP - this.hopFill, x.length - i);
@@ -141,7 +160,7 @@ export class Detector {
 
   private onHop(hopFrame: number, events: DetectorEvent[]): void {
     const level = measureHop(this.hop);
-    if (hopFrame > this.holdFloorUntil || Number.isNaN(this.floor.db)) this.floor.push(level.rmsDb);
+    this.floor.push(level.rmsDb, hopFrame / this.sampleRate);
     const floorDb = this.floor.db;
 
     // Keep the last 2048 samples for pitch.

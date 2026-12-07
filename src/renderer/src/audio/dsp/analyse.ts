@@ -2,6 +2,7 @@
 // (128-sample render quanta). Used by the tests on the spike recordings.
 
 import { Detector } from './detector';
+import type { OnsetProfile } from './onsets';
 import type { PitchReading } from './pitch';
 import { hzToNote, median } from './stats';
 import { type ReverbVerdict, type StopTail, reverbVerdict } from './stop-tail';
@@ -26,6 +27,8 @@ export interface RecordingAnalysis {
   onsets: { timeS: number; peakDb: number }[];
   pitches: { timeS: number; reading: PitchReading }[];
   tails: StopTail[];
+  /** Sharp, short sounds (clicks), seconds. */
+  transients: number[];
   reverb: ReverbVerdict;
   notes: NotePitch[];
 }
@@ -48,9 +51,13 @@ export function notePitches(
 export function analyseRecording(
   samples: Float32Array,
   sampleRate: number,
-  { clarityGate, blockSize = 128 }: { clarityGate?: number; blockSize?: number } = {},
+  {
+    clarityGate,
+    blockSize = 128,
+    onsetProfile,
+  }: { clarityGate?: number; blockSize?: number; onsetProfile?: OnsetProfile } = {},
 ): RecordingAnalysis {
-  const detector = new Detector({ sampleRate, clarityGate, levelEveryHops: 1 });
+  const detector = new Detector({ sampleRate, clarityGate, levelEveryHops: 1, onsetProfile });
   const result: RecordingAnalysis = {
     peakDb: -Infinity,
     floorDb: NaN,
@@ -58,6 +65,7 @@ export function analyseRecording(
     onsets: [],
     pitches: [],
     tails: [],
+    transients: [],
     reverb: 'unknown',
     notes: [],
   };
@@ -68,6 +76,8 @@ export function analyseRecording(
         result.onsets.push({ timeS: e.frame / sampleRate, peakDb: e.peakDb });
       } else if (e.type === 'tail') {
         result.tails.push(e.tail);
+      } else if (e.type === 'transient') {
+        result.transients.push(e.frame / sampleRate);
       } else {
         result.peakDb = Math.max(result.peakDb, e.peakDb);
         result.clippedSamples += e.clipped;

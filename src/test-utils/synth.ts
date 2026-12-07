@@ -72,6 +72,8 @@ export interface NoteOptions {
   stopS?: number;
   stopDropDb?: number;
   residualTau?: number;
+  /** A pick click: a burst of noise this long (ms) at the start. */
+  pickMs?: number;
   harmonicsDb?: readonly number[];
 }
 
@@ -94,8 +96,10 @@ export function addNote(
     stopDropDb = 13,
     residualTau = 3,
     harmonicsDb = LOW_E_HARMONICS_DB,
+    pickMs = 0,
   }: NoteOptions = {},
 ): void {
+  let seed = Math.round(atS * 1000) + 7;
   const gains = harmonicsDb.map((d) => 10 ** (d / 20));
   const norm = gains.reduce((a, b) => a + b, 0);
   const phase = new Float64Array(gains.length);
@@ -113,7 +117,12 @@ export function addNote(
       phase[h] = phase[h]! + (2 * Math.PI * f * (h + 1)) / sampleRate;
       v += gains[h]! * Math.sin(phase[h]!);
     }
-    out[i] = out[i]! + (amplitude * env * trem * v) / norm;
+    let pick = 0;
+    if (pickMs > 0 && t >= 0 && t < pickMs / 1000) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      pick = amplitude * 0.5 * ((seed / 2 ** 32) * 2 - 1) * (1 - t / (pickMs / 1000));
+    }
+    out[i] = out[i]! + (amplitude * env * trem * v) / norm + pick;
   }
 }
 

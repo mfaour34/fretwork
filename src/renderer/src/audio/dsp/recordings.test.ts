@@ -101,12 +101,15 @@ describe('amp, reverb preset', () => {
 
   it('gives exactly its three notes once faint touches are left out', () => {
     const a = analysed('amp-reverb--amp.wav');
-    // The palm stops and their echoes give no onsets; one touch before the first note does,
-    // 32 dB below the notes, and the level checks leave it out.
+    // The palm stops and their echoes give no onsets. The take starts on the decaying tail
+    // of earlier playing, so the noise floor starts conservatively low and three faint
+    // touches before the first note (30 dB and more below the notes) give onsets; the level
+    // checks leave them out.
     const strums = dropFaint(a.onsets, (o) => o.peakDb).map((o) => o.timeS);
     expect(strums).toHaveLength(3);
     [1.24, 4.56, 7.68].forEach((t, i) => expect(Math.abs(strums[i]! - t)).toBeLessThan(0.02));
-    expect(a.onsets.length - strums.length).toBeLessThanOrEqual(1);
+    for (const o of a.onsets.filter((x) => x.timeS < 1.2)) expect(o.peakDb).toBeLessThan(-27 - 30);
+    expect(a.onsets.filter((x) => x.timeS > 1.2)).toHaveLength(3);
   });
 
   it('still names the notes E2', () => {
@@ -182,22 +185,20 @@ describe('amp and mic together', () => {
         bestLag = lag;
       }
     }
-    expect(bestLag).toBeGreaterThan(40);
-    expect(bestLag).toBeLessThan(55);
+    expect(bestLag).toBeGreaterThanOrEqual(44);
+    expect(bestLag).toBeLessThanOrEqual(50);
   });
 
   it('finds every amp pluck on the mic too, later', () => {
-    // Onset by onset the gap varies (49-78 ms): the mic hears the guitar's own sound
+    // Onset by onset the gap varies (49, 78, 59 ms): the mic hears the guitar's own sound
     // faintly before the amp's speaker, and which arrival marks the onset varies. Setup's
     // calibration measures each input's average delay, so this spread shows as jitter.
     const amp = analysed('both-plucks--amp.wav').onsets.map((o) => o.timeS);
     const mic = analysed('both-plucks--mic.wav').onsets.map((o) => o.timeS);
     expect(amp).toHaveLength(3);
     expect(mic).toHaveLength(3);
-    amp.forEach((t, i) => {
-      const gapMs = (mic[i]! - t) * 1000;
-      expect(gapMs).toBeGreaterThan(30);
-      expect(gapMs).toBeLessThan(100);
-    });
+    // The gaps seen: 49, 78 and 59 ms.
+    const gaps = amp.map((t, i) => (mic[i]! - t) * 1000);
+    [49, 78, 59].forEach((g, i) => expect(Math.abs(gaps[i]! - g)).toBeLessThan(5));
   });
 });

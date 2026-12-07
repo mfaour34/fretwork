@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { addNote, addNoiseDb, quantise16 } from '../../../../test-utils/synth';
 import { readRecording } from '../../../../test-utils/wav';
 import { analyseRecording } from './analyse';
+import { findProblems } from '../problems';
 import { midiToHz } from './stats';
 
 const SR = 48000;
@@ -156,4 +157,104 @@ describe('onsets: the clean amp take mixed with itself', () => {
       expect(found.length - hit).toBeLessThanOrEqual(0);
     },
   );
+});
+
+// M2 re-validation: the noise floor learned chords that were left to ring, and then the
+// detector went deaf (4 of 20 found). Opening the input while strings rang found nothing.
+describe('onsets: chords left to ring (the chord drill)', () => {
+  const CHORDS = [E_MAJOR, [45, 52, 57, 61, 64], [50, 57, 62, 66]]; // E, A, D
+  it.each([
+    { period: 2, tau: 2 },
+    { period: 3, tau: 3 },
+    { period: 4, tau: 4 },
+    { period: 2.5, tau: 6 },
+  ])('a chord every $period s, ringing (decay $tau s), for 30 s', ({ period, tau }) => {
+    const x = new Float32Array(SR * 31);
+    addNoiseDb(x, -90);
+    const expected: number[] = [];
+    for (let t = 1, k = 0; t < 30; t += period, k++) {
+      expected.push(t);
+      CHORDS[k % 3]!.forEach((m, j) => addNote(x, SR, t + j * 0.01, midiToHz(m), 0.03, { tau }));
+    }
+    quantise16(x);
+    const a = analyseRecording(x, SR);
+    const { hit, extra } = score(
+      a.onsets.map((o) => o.timeS),
+      expected,
+    );
+    expect(hit / expected.length).toBeGreaterThanOrEqual(0.9);
+    expect(extra).toBe(0);
+    // The level floor stays at the floor: no false "hum or hiss", pitch and reverb checks work.
+    expect(a.floorDb).toBeLessThan(-85);
+    expect(
+      findProblems({
+        kind: 'usb-amp',
+        recentStrumPeaksDb: a.onsets.map((o) => o.peakDb),
+        quietestFloorDb: a.floorDb,
+        recentlyClipped: false,
+        reverb: 'unknown',
+        processingOn: [],
+      }).map((p) => p.id),
+    ).not.toContain('noise');
+  });
+
+  it.each([
+    { name: 'amp', noiseDb: -90 },
+    { name: 'webcam mic', noiseDb: -66 },
+  ])('opened while a chord rings ($name), strummed every 0.5 s', ({ noiseDb }) => {
+    const x = new Float32Array(SR * 12);
+    addNoiseDb(x, noiseDb);
+    // Strummed just before the input opened, still ringing at the start.
+    E_MAJOR.forEach((m, j) => addNote(x, SR, j * 0.008, midiToHz(m), 0.03, { tau: 1.5 }));
+    const head = Math.round(0.2 * SR); // the input opens 200 ms into the strum
+    const expected: number[] = [];
+    for (let t = 0.5; t < 11.5; t += 0.5) {
+      expected.push(t - 0.2);
+      E_MAJOR.forEach((m, j) =>
+        addNote(x, SR, t + j * 0.008, midiToHz(m), 0.03, { tau: 1.5, pickMs: 4 }),
+      );
+    }
+    const y = x.subarray(head);
+    quantise16(y);
+    const { hit } = score(onsetTimes(y), expected);
+    expect(hit / expected.length).toBeGreaterThanOrEqual(0.9);
+  });
+});
+
+describe('onsets: profiles', () => {
+  it.each([10, 30])('chords: a slow strum at %i ms per string counts once', (ms) => {
+    for (const ringing of [false, true]) {
+      const x = new Float32Array(SR * 10);
+      addNoiseDb(x, -88);
+      const expected = [0.5, 3, 5.5, 8];
+      for (const t of expected) {
+        E_MAJOR.forEach((m, j) =>
+          addNote(x, SR, t + (j * ms) / 1000, midiToHz(m), 0.03, {
+            tau: 3,
+            ...(ringing ? {} : { stopS: 2.3 - (j * ms) / 1000, stopDropDb: 40, residualTau: 0.05 }),
+          }),
+        );
+      }
+      quantise16(x);
+      const { hit, extra } = score(onsetTimes(x), expected);
+      expect(hit).toBe(4);
+      expect(extra).toBe(0);
+    }
+  });
+
+  it.each([8, 10])('notes: %i notes a second are all heard', (rate) => {
+    const x = new Float32Array(SR * 4);
+    addNoiseDb(x, -88);
+    const melody = [45, 47, 48, 50, 52, 53, 55, 57];
+    const expected: number[] = [];
+    for (let k = 0, t = 0.3; t < 3.5; t += 1 / rate, k++) {
+      expected.push(t);
+      addNote(x, SR, t, midiToHz(melody[k % 8]!), 0.04, { tau: 0.5 });
+    }
+    quantise16(x);
+    const found = analyseRecording(x, SR, { onsetProfile: 'notes' }).onsets.map((o) => o.timeS);
+    const { hit, extra } = score(found, expected);
+    expect(hit).toBe(expected.length);
+    expect(extra).toBe(0);
+  });
 });
