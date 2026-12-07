@@ -7,6 +7,7 @@ import { analyseRecording } from './analyse';
 import {
   COUNT_IN_CLICKS,
   LATENCY_RANGE_MS,
+  MAX_JITTER_MS,
   calibrate,
   clickTimes,
   matchClicks,
@@ -66,9 +67,17 @@ describe('calibration', () => {
   });
 
   it('rejects a run with too few plucks on the click', () => {
-    const { clicks, onsets } = run(40, [0, 3, null, -2, null, null, 4, 1]);
+    const { clicks, onsets } = run(40, [0, null, null, -2, null, null, 4, null]);
     const result = calibrate(onsets, clicks, { maxJitterMs: 25 });
-    expect(result).toMatchObject({ ok: false, reason: 'too-few', matched: 5 });
+    expect(result).toMatchObject({ ok: false, reason: 'too-few', matched: 3 });
+  });
+
+  // Owner feedback (7 Dec 2026): 6 of 8 on the click at 90 bpm was too hard for a beginner.
+  it('accepts four plucks on the click, with a beginner-sized spread', () => {
+    const { clicks, onsets } = run(40, [25, null, -30, null, 35, null, -20, null]);
+    const result = calibrate(onsets, clicks, { maxJitterMs: MAX_JITTER_MS['usb-amp'] });
+    expect(result).toMatchObject({ ok: true, matched: 4 });
+    if (result.ok) expect(Math.abs(result.latencyMs - 42.5)).toBeLessThan(1);
   });
 
   it('rejects a run with no plucks at all', () => {
@@ -117,7 +126,7 @@ describe('calibration', () => {
   it('never saves a wrong-sign latency, whatever the true delay', () => {
     const clicks = clickTimes(1);
     const jitter = [6, -4, 9, -7, 2, -10, 5, -1];
-    // From a player 150 ms early to more than a beat late (667 ms at 90 bpm).
+    // From a player 150 ms early to well past the accepted range (one beat is 1 s at 60 bpm).
     for (let latency = -140; latency <= 700; latency += 10) {
       const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS + i]! + (latency + j) / 1000);
       const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
@@ -139,7 +148,7 @@ describe('calibration', () => {
     if (!r.ok) expect(['unclear', 'too-late']).toContain(r.reason);
     if (r.latencyMs !== null && !r.ok)
       expect(r.reason === 'unclear' || r.latencyMs > 500).toBe(true);
-    if (!r.ok) expect(retryMessage(r)).toMatch(/Try again/);
+    if (!r.ok) expect(retryMessage(r)).toMatch(/try again/i);
   });
 
   it.each([520, 580, 640])('refuses a %i ms run with a pluck during the count-in', (latency) => {
@@ -148,7 +157,7 @@ describe('calibration', () => {
     const onsets = jitter.map((j, i) => clicks[COUNT_IN_CLICKS - 1 + i]! + (latency + j) / 1000);
     const r = calibrate(onsets, clicks, { maxJitterMs: 35 });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toBe('unclear');
+    if (!r.ok) expect(['unclear', 'too-late']).toContain(r.reason);
   });
 
   // M2 final validation: an amp-like delay with the first scored pluck missed was refused as

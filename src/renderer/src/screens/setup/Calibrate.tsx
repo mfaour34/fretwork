@@ -12,6 +12,8 @@ import {
   MAX_JITTER_MS,
   LAG_MAX_S,
   MIN_MATCHED,
+  UNCALIBRATED_EXTRA_WINDOW_MS,
+  UNCALIBRATED_LATENCY_MS,
   calibrate,
   clickTimes,
   matchClicks,
@@ -101,20 +103,24 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
     cancel.current = stop;
   }
 
-  async function save(outcome: CalibrationOutcome & { ok: true }) {
+  /** Saves a measured run, or (null) a skipped one with a typical delay and a wider window. */
+  async function save(outcome: (CalibrationOutcome & { ok: true }) | null) {
+    cancel.current?.();
     const info = inputManager.openInfo;
+    const baseWindow = kind === 'usb-amp' ? 80 : 120;
     const profile: InputProfile = {
       deviceId: device.deviceId,
       label: device.label,
       kind,
       sampleRate: info?.sampleRate ?? 48000,
       channels: info?.channels ?? 1,
-      latencyMs: Math.round(outcome.latencyMs * 10) / 10,
-      jitterMs: Math.round(outcome.jitterMs * 10) / 10,
+      latencyMs: outcome ? Math.round(outcome.latencyMs * 10) / 10 : UNCALIBRATED_LATENCY_MS,
+      jitterMs: outcome ? Math.round(outcome.jitterMs * 10) / 10 : 0,
       noiseFloorDb: Math.round((noiseFloorDb ?? -90) * 10) / 10,
       clarityGate: DEFAULT_CLARITY_GATE,
-      timingWindowMs: kind === 'usb-amp' ? 80 : 120,
+      timingWindowMs: outcome ? baseWindow : baseWindow + UNCALIBRATED_EXTRA_WINDOW_MS,
       output,
+      calibrated: outcome !== null,
     };
     setSaving(true);
     try {
@@ -183,7 +189,7 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
                 : `Done: ${done.matched} of ${CALIBRATION_CLICKS} plucks heard.`
               : loopback
                 ? 'Turn the speakers to a normal level. The clicks play once.'
-                : `Pluck firmly and let it ring. At least ${MIN_MATCHED} of the ${CALIBRATION_CLICKS} need to land on the click.`}
+                : `One click a second. Pluck firmly on each one and let it ring. ${MIN_MATCHED} of the ${CALIBRATION_CLICKS} are enough.`}
       </p>
 
       {gone && (
@@ -217,7 +223,24 @@ export function Calibrate({ device, kind, output, noiseFloorDb, onSaved }: Calib
             {done ? 'Try again' : 'Start the clicks'}
           </button>
         )}
+        {!done?.ok && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => void save(null)}
+            disabled={saving}
+            data-testid="skip-calibration"
+          >
+            Skip for now
+          </button>
+        )}
       </div>
+      {!done?.ok && (
+        <p className="setup-sub">
+          Skipping is fine: practice and songs work without it. Only the play-along timing score is
+          a little less exact. You can do this later from Setup.
+        </p>
+      )}
     </div>
   );
 }

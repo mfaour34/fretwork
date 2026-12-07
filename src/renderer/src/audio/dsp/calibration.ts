@@ -147,16 +147,23 @@ export function matchClicks(
 export const CALIBRATION_CLICKS = 8;
 /** Quieter clicks before them, so the first one isn't a surprise. */
 export const COUNT_IN_CLICKS = 4;
-/** 90 bpm: 667 ms between clicks. */
-export const CALIBRATION_BPM = 90;
+/**
+ * "Skip for now": a typical delay is assumed instead (ms), and the timing window is widened
+ * by `UNCALIBRATED_EXTRA_WINDOW_MS` so play-along timing stays forgiving. Wait mode doesn't
+ * use the delay at all.
+ */
+export const UNCALIBRATED_LATENCY_MS = TYPICAL_LAG_S * 1000;
+export const UNCALIBRATED_EXTRA_WINDOW_MS = 60;
+/** 60 bpm: one click a second, an easy pace for a beginner. */
+export const CALIBRATION_BPM = 60;
 /** Fewer matched clicks than this and the run is repeated. */
-export const MIN_MATCHED = 6;
+export const MIN_MATCHED = 4;
 /**
  * Most spread allowed before asking for another run, by method. Plucks include the player's
  * own timing; spike 3's targets for the system were 10 ms (USB) and 20 ms (mic), so these
  * leave room for a beginner's hand. Loopback has no hand in it: spike 3's system target.
  */
-export const MAX_JITTER_MS = { 'usb-amp': 25, mic: 35, loopback: 8 } as const;
+export const MAX_JITTER_MS = { 'usb-amp': 45, mic: 60, loopback: 8 } as const;
 /**
  * Latencies outside this range are not believable (ms). Below 0: a player who plucks a
  * little ahead of each click; above 500: more than even Bluetooth headphones add.

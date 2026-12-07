@@ -52,6 +52,8 @@ export interface InputProfile {
   timingWindowMs: number;
   /** The LT25 is input-only over USB (spike 1). */
   output: 'headphones' | 'speakers';
+  /** false when the player skipped the click calibration (a typical delay is assumed). */
+  calibrated?: boolean;
 }
 
 export interface ChordProgress {
