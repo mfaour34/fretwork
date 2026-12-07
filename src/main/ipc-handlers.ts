@@ -6,6 +6,7 @@ import { IPC } from '../shared/ipc';
 import { isGlobalDocKey, isProfileDocKey, isProfileId } from '../shared/store-types';
 import { type AppLocation, isAppUrl } from './permissions';
 import type { Store } from './store/store';
+import { saveTakeWav, saveTakesManifest, takesFolder } from './takes';
 
 /** The part of IpcMainInvokeEvent the handlers use. */
 export interface InvokeEvent {
@@ -63,6 +64,12 @@ export function createIpcHandlers(
     [IPC.devicesSaveInput]: (input) => store.saveInput(input as never),
     [IPC.devicesSelect]: (deviceId) =>
       store.selectInput(checked(deviceId, isDeviceChoice, 'device id')),
+
+    // takes.ts checks the session and file names and the data.
+    [IPC.takesFolder]: (session) => takesFolder(store.root, session),
+    [IPC.takesSaveWav]: (session, file, data) => saveTakeWav(store.root, session, file, data),
+    [IPC.takesSaveManifest]: (session, manifest) =>
+      saveTakesManifest(store.root, session, manifest),
   };
 
   const handlers: Record<string, Handler> = {};

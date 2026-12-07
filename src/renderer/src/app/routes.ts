@@ -1,5 +1,6 @@
-// The app's 8 screens and hash-based routing (#/chords). Hash routes work the same
-// from the dev server and from file:// in the packaged app.
+// The app's 8 screens, plus the hidden "Record test takes" screen (M3), and hash-based
+// routing (#/chords). Hash routes work the same from the dev server and from file:// in the
+// packaged app.
 
 export const SCREEN_IDS = [
   'home',
@@ -10,6 +11,7 @@ export const SCREEN_IDS = [
   'import',
   'play',
   'results',
+  'record-takes',
 ] as const;
 
 export type ScreenId = (typeof SCREEN_IDS)[number];
@@ -24,6 +26,7 @@ export const SCREEN_TITLES: Record<ScreenId, string> = {
   import: 'Songs',
   play: 'Practice',
   results: 'Progress',
+  'record-takes': 'Record test takes',
 };
 
 export function isScreenId(value: string): value is ScreenId {
@@ -58,6 +61,8 @@ export function navSection(id: ScreenId): ScreenId {
       return 'import';
     case 'setup':
       return 'home';
+    case 'record-takes':
+      return 'results';
     default:
       return id;
   }

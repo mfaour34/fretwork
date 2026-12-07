@@ -1,5 +1,6 @@
 // Setup step 2 shows only problems. These are the checks and their wording. Pure.
 
+import type { StringState } from './dsp/chord-analysis';
 import type { InputKind } from './dsp/devices';
 import type { ReverbVerdict } from './dsp/stop-tail';
 
@@ -19,9 +20,11 @@ export interface SetupSignal {
   reverb: ReverbVerdict;
   /** Speech processing that is still on, by name ("echo cancellation"). */
   processingOn: readonly string[];
+  /** The thickest string sounds weak in most recent open-string strums (M3). */
+  weakLowE?: boolean;
 }
 
-export type ProblemId = 'processing' | 'clipping' | 'quiet' | 'noise' | 'reverb';
+export type ProblemId = 'processing' | 'clipping' | 'quiet' | 'noise' | 'reverb' | 'weak-low-e';
 
 export interface Problem {
   id: ProblemId;
@@ -109,6 +112,15 @@ export function findProblems(s: SetupSignal): Problem[] {
           },
     );
   }
+  if (s.weakLowE) {
+    out.push({
+      id: 'weak-low-e',
+      title: 'Your thickest string sounds weak',
+      text: amp
+        ? 'Start each strum on the thickest string (low E), the one nearest your face, and strum through all six.'
+        : 'Start each strum on the thickest string (low E), nearest your face. If it still sounds weak, move the microphone a little closer to the guitar.',
+    });
+  }
   if (s.reverb === 'heavy') {
     out.push({
       id: 'reverb',
@@ -119,6 +131,34 @@ export function findProblems(s: SetupSignal): Problem[] {
     });
   }
   return out;
+}
+
+/** The thickest string this far (dB) below the other strings' median counts as weak. */
+export const WEAK_LOW_E_DB = 20;
+/** Open-string strums looked at, and how many of them must sound weak. */
+const LOW_E_STRUMS = 4;
+const LOW_E_WEAK_NEEDED = 3;
+
+/**
+ * The weak low E check (plan M2 step 2, moved to M3): in the last few strums of the open
+ * strings, the thickest string was not heard, or far quieter than the others.
+ */
+export function lowEWeak(
+  strums: readonly { strings: readonly StringState[]; levels: readonly (number | null)[] }[],
+): boolean {
+  const recent = strums.slice(-LOW_E_STRUMS);
+  if (recent.length < LOW_E_WEAK_NEEDED) return false;
+  const weak = recent.filter((r) => {
+    if (r.strings[0] !== 'heard') return r.strings[0] === 'not-heard';
+    const others = r.levels
+      .slice(1)
+      .filter((v): v is number => v !== null)
+      .sort((a, b) => a - b);
+    if (!others.length) return false;
+    const median = others[others.length >> 1]!;
+    return (r.levels[0] ?? -Infinity) < median - WEAK_LOW_E_DB;
+  });
+  return weak.length >= LOW_E_WEAK_NEEDED;
 }
 
 function capitalise(s: string): string {

@@ -71,6 +71,20 @@ function createWindow(): BrowserWindow {
     if (url.startsWith('https:')) void shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Ctrl+Shift+R opens the hidden "Record test takes" screen (M3). It would otherwise be
+  // Chromium's hard reload, which the players never need.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (
+      input.type === 'keyDown' &&
+      input.control &&
+      input.shift &&
+      !input.alt &&
+      input.key.toLowerCase() === 'r'
+    ) {
+      event.preventDefault();
+      void win.webContents.executeJavaScript("window.location.hash = '#/record-takes'");
+    }
+  });
   win.webContents.on('will-navigate', (event, url) => {
     if (!isAppUrl(url, location)) event.preventDefault();
   });

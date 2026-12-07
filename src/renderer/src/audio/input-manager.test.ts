@@ -41,6 +41,10 @@ function fakePipeline(processing: string[][] = [[]]): InputPipeline {
     recheckProcessing: () => processing[Math.min(++reads, processing.length - 1)]!,
     listen: () => () => undefined,
     onEnded: () => undefined,
+    setChordTarget: vi.fn(),
+    startRecording: vi.fn(),
+    stopRecording: () =>
+      Promise.resolve({ samples: new Float32Array(0), sampleRate: 48000, startFrame: 0 }),
     close: vi.fn(),
   };
 }

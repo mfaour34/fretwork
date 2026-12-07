@@ -1,0 +1,107 @@
+// One-minute changes (OneMinute.dc.html, plan M3): switch between two chords for a minute;
+// the app counts the clean changes, and the player can fix the count with − and +.
+// A change counts when the other chord rings clean. Pure (a reducer).
+
+import type { ChordName } from '../music/chords';
+import type { StrumLikeResult } from './drill';
+
+export const MINUTE_S = 60;
+
+export interface OneMinuteState {
+  pair: [ChordName, ChordName];
+  /** Index (0 or 1) of the chord to play next. */
+  next: 0 | 1;
+  count: number;
+  /** The last chord that rang clean, or null before the first. */
+  lastClean: ChordName | null;
+  phase: 'ready' | 'running' | 'paused' | 'finished';
+  /** Seconds counted before the current run started (pauses). */
+  elapsedBefore: number;
+  /** Capture-clock time the current run started. */
+  runningSince: number | null;
+  /** Seconds done, as of the last tick. */
+  elapsed: number;
+}
+
+export type OneMinuteAction =
+  | { type: 'start'; time: number }
+  | { type: 'pause'; time: number }
+  | { type: 'tick'; time: number }
+  | { type: 'strum'; result: StrumLikeResult; time: number }
+  | { type: 'adjust'; by: 1 | -1 }
+  | { type: 'reset'; pair?: [ChordName, ChordName] };
+
+export function initialOneMinute(pair: [ChordName, ChordName]): OneMinuteState {
+  return {
+    pair,
+    next: 0,
+    count: 0,
+    lastClean: null,
+    phase: 'ready',
+    elapsedBefore: 0,
+    runningSince: null,
+    elapsed: 0,
+  };
+}
+
+export function nextChord(s: OneMinuteState): ChordName {
+  return s.pair[s.next];
+}
+
+function elapsedAt(s: OneMinuteState, time: number): number {
+  return s.elapsedBefore + (s.runningSince === null ? 0 : Math.max(0, time - s.runningSince));
+}
+
+export function oneMinuteReducer(s: OneMinuteState, a: OneMinuteAction): OneMinuteState {
+  switch (a.type) {
+    case 'start':
+      if (s.phase === 'running' || s.phase === 'finished') return s;
+      return { ...s, phase: 'running', runningSince: a.time };
+    case 'pause':
+      if (s.phase !== 'running') return s;
+      return {
+        ...s,
+        phase: 'paused',
+        elapsedBefore: elapsedAt(s, a.time),
+        elapsed: elapsedAt(s, a.time),
+        runningSince: null,
+      };
+    case 'tick': {
+      if (s.phase !== 'running') return s;
+      const elapsed = Math.min(MINUTE_S, elapsedAt(s, a.time));
+      if (elapsed >= MINUTE_S) {
+        return {
+          ...s,
+          phase: 'finished',
+          elapsed: MINUTE_S,
+          elapsedBefore: MINUTE_S,
+          runningSince: null,
+        };
+      }
+      return { ...s, elapsed };
+    }
+    case 'strum': {
+      // Strums before the start count too: the first clean chord sets where the player is.
+      if (s.phase === 'finished' || s.phase === 'paused') return s;
+      const r = a.result;
+      if (r.verdict !== 'clean' || r.chord !== nextChord(s)) return s;
+      const counted = s.phase === 'running' && s.lastClean !== null && s.lastClean !== r.chord;
+      return {
+        ...s,
+        count: s.count + (counted ? 1 : 0),
+        lastClean: r.chord as ChordName,
+        next: s.next === 0 ? 1 : 0,
+      };
+    }
+    case 'adjust':
+      return { ...s, count: Math.max(0, s.count + a.by) };
+    case 'reset':
+      return initialOneMinute(a.pair ?? s.pair);
+  }
+}
+
+/** "0:22 left" */
+export function timeLeft(s: OneMinuteState): string {
+  const left = Math.max(0, Math.ceil(MINUTE_S - s.elapsed));
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`;
+}

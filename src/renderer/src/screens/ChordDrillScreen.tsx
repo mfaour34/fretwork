@@ -1,18 +1,275 @@
-import { hrefFor } from '../app/routes';
-import { BarHeader } from '../components/BarHeader';
-import { CheckIcon } from '../components/icons';
-import { Placeholder } from '../components/Placeholder';
+// The chord drill (ChordDrill.dc.html): string check, hold, changes, mix. The chord lane,
+// the finger diagram with each string's state, one feedback sentence, the streak, and the
+// speed, move-on and skip controls. The metronome runs on the capture clock.
+
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { hashParams, hrefFor } from '../app/routes';
+import { useProfile } from '../app/profile-context';
+import type { StrumResult } from '../audio/dsp/chord-tracker';
+import { inputManager } from '../audio/input-manager';
+import { Metronome, timingOf } from '../audio/metronome';
+import { useInputStatus } from '../audio/useInput';
+import { ChordBox } from '../components/ChordBox';
+import { ChordLane } from '../components/ChordLane';
+import { BackIcon, CheckIcon } from '../components/icons';
+import { CHORDS, baseFret } from '../music/chords';
+import { guideFinger } from '../music/guide';
+import { parseSet, setParam } from '../music/sets';
+import { targetFor } from '../music/targets';
+import { TuningWatch, tuningHint } from '../music/tuning';
+import {
+  type MoveOn,
+  SPEEDS,
+  STAGES,
+  STAGE_NAMES,
+  STREAK_GOAL,
+  type Speed,
+  bpmFor,
+  currentStep,
+  drillReducer,
+  initialDrill,
+  lane,
+  skipLabel,
+  target,
+} from '../practice/drill';
+import { normaliseProgress, recordSession, todaysPlan } from '../practice/progress';
+import { updateProgress } from '../practice/useProgress';
+import { inputSampleRate, useStrums } from '../practice/useStrums';
+
+function chosenSet() {
+  return parseSet(hashParams(window.location.hash).get('set'));
+}
 
 export function ChordDrillScreen() {
+  const { profile } = useProfile();
+  const status = useInputStatus();
+  const [set, setSet] = useState(chosenSet);
+  const [state, dispatch] = useReducer(drillReducer, set, (s) =>
+    initialDrill(s.length ? s : ['A', 'D']),
+  );
+  const [speed, setSpeed] = useState<Speed>(0.5);
+  const [tuningLine, setTuningLine] = useState<string | null>(null);
+  const tuning = useRef(new TuningWatch());
+  const metronome = useRef<Metronome | null>(null);
+  const profileAtStart = useRef(profile?.id ?? null);
+  const latest = useRef(state);
+  useEffect(() => {
+    latest.current = state;
+  });
+
+  // No set in the link: today's drill, from the player's progress.
+  useEffect(() => {
+    if (set.length || !profile) return;
+    let live = true;
+    void window.fretwork.store.readProfile(profile.id, 'chordProgress').then((doc) => {
+      if (!live) return;
+      const plan = todaysPlan(normaliseProgress(doc));
+      setSet(plan.set);
+      window.history.replaceState(null, '', `#/chord-drill?set=${setParam(plan.set)}`);
+    });
+    return () => {
+      live = false;
+    };
+  }, [set.length, profile]);
+
+  // Today's plan arrives after the first render: start the drill again with its set.
+  useEffect(() => {
+    if (set.length && set.join() !== latest.current.set.join()) dispatch({ type: 'reset', set });
+  }, [set]);
+
+  const step = currentStep(state);
+  const now = target(state);
+  const { past, next } = lane(state);
+  const chordTarget = useMemo(() => targetFor(now, state.set), [now, state.set]);
+
+  // Save the session's strums to the player's progress when leaving.
+  useEffect(() => {
+    profileAtStart.current ??= profile?.id ?? null;
+  }, [profile]);
+  useEffect(
+    () => () => {
+      const id = profileAtStart.current;
+      const session = latest.current.session;
+      if (!id || (!Object.keys(session.counts).length && !Object.keys(session.changes).length))
+        return;
+      void updateProgress(id, (doc) => recordSession(doc, session)).catch((e: unknown) =>
+        console.error('[drill] could not save progress', e),
+      );
+    },
+    [],
+  );
+
+  const onStrum = useCallback((strum: StrumResult) => {
+    const rate = inputSampleRate();
+    const time = strum.frame / rate;
+    const profileInput = inputManager.savedProfile;
+    const timing = timingOf(
+      time,
+      metronome.current?.nearestBeat(time) ?? null,
+      profileInput?.latencyMs ?? 0,
+      profileInput?.timingWindowMs ?? 100,
+    );
+    tuning.current.add(strum.cents);
+    const out = tuning.current.outOfTune();
+    setTuningLine(out === null ? null : tuningHint(out));
+    dispatch({ type: 'strum', result: strum, time, timing });
+  }, []);
+  useStrums(status.phase === 'ready' ? chordTarget : null, onStrum);
+
+  // The metronome: on for every step but the string check.
+  const clicking = step.stage !== 'string-check' && status.phase === 'ready';
+  useEffect(() => {
+    if (!clicking) return;
+    const m = new Metronome();
+    metronome.current = m;
+    const off = m.onBeat(({ time }) => dispatch({ type: 'beat', time }));
+    void m.start(bpmFor(speed));
+    return () => {
+      off();
+      m.stop();
+      metronome.current = null;
+    };
+    // The tempo changes in place (below); restart only when clicking starts or stops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clicking]);
+  useEffect(() => {
+    metronome.current?.setBpm(bpmFor(speed));
+  }, [speed]);
+
+  const stageIdx = STAGES.indexOf(step.stage);
+  const fb = state.feedback;
+  const guide = step.stage === 'changes' ? guideFinger(step.chords[0]!, step.chords[1]!) : null;
+  const lastMiss = state.strings.findIndex((v) => v === 'miss');
+  const isClean = fb?.tone === 'clean' && step.stage !== 'string-check';
+  const base = baseFret(CHORDS[now].frets);
+  const ready = status.phase === 'ready';
+
   return (
-    <div className="screen">
-      <BarHeader back="chords" backLabel="Back to chords" title="Chord drill">
-        <a href={hrefFor('results')} className="action-button">
+    <div className="screen drill">
+      <header className="bar-header">
+        <a href={hrefFor('chords')} className="icon-button" aria-label="Back to chords">
+          <BackIcon />
+        </a>
+        <span className="drill__step">
+          <span className="drill__dots" aria-hidden="true">
+            {STAGES.map((s, k) => (
+              <span key={s} data-on={k <= stageIdx} />
+            ))}
+          </span>
+          <h1 className="drill__step-label">
+            Step {stageIdx + 1} of 4 · {STAGE_NAMES[step.stage]}
+          </h1>
+        </span>
+        <a href={hrefFor('chords')} className="action-button">
           <CheckIcon />
           I&apos;m done
         </a>
-      </BarHeader>
-      <Placeholder note="The chord drill (shape, string check, hold, changes, mix) lands in M3." />
+      </header>
+
+      {!ready && (
+        <p className="drill__no-input" role="status">
+          The app can&apos;t hear your guitar yet. <a href={hrefFor('setup')}>Set up your input</a>{' '}
+          to get feedback on each strum.
+        </p>
+      )}
+
+      <ChordLane
+        past={past}
+        now={now}
+        next={next}
+        missString={lastMiss >= 0 ? lastMiss : null}
+        clean={isClean}
+      />
+
+      <main className="drill__main">
+        <div className="drill__diagram">
+          <span className="drill__put">
+            Put your fingers here
+            {base > 1 && <span className="drill__base">starts at fret {base}</span>}
+          </span>
+          <ChordBox chord={now} strings={state.strings} guideFinger={guide?.finger ?? null} />
+          <span className="drill__hint">Numbers in the dots are your fingers · 1 = index</span>
+          {CHORDS[now].kind === 'power' && (
+            <span className="drill__hint drill__hint--power">
+              Play only the strings with dots. Rest your index finger lightly on the others, or your
+              palm near the bridge, to keep them quiet.
+            </span>
+          )}
+        </div>
+
+        <div className="drill__side">
+          {fb && (
+            <div className="feedback" data-tone={fb.tone} role="status" data-testid="feedback">
+              <span className="feedback__icon" aria-hidden="true">
+                {fb.icon}
+              </span>
+              <span className="feedback__body">
+                <span className="feedback__title">{fb.title}</span>
+                <span className="feedback__text">{fb.text}</span>
+              </span>
+            </div>
+          )}
+          {guide && guide.kind !== 'none' && fb?.title.startsWith('Change between') !== true && (
+            <p className="drill__guide">{guide.text}</p>
+          )}
+          <div className="streak">
+            <span className="streak__label">Clean in a row</span>
+            <span className="streak__cells" aria-hidden="true">
+              {Array.from({ length: STREAK_GOAL }, (_, k) => (
+                <span key={k} data-on={k < Math.min(state.streak, STREAK_GOAL)} />
+              ))}
+            </span>
+            <strong>
+              {Math.min(state.streak, STREAK_GOAL)} / {STREAK_GOAL}
+            </strong>
+          </div>
+          {step.stage === 'changes' && (
+            <a
+              href={`#/one-minute?pair=${setParam(step.chords)}`}
+              className="outline-button"
+              data-testid="one-minute-link"
+            >
+              Next: one-minute changes
+            </a>
+          )}
+          {tuningLine && (
+            <p className="tuning-hint" role="status">
+              {tuningLine}
+            </p>
+          )}
+        </div>
+      </main>
+
+      <footer className="drill__footer">
+        <div role="radiogroup" aria-label="Speed" className="segmented">
+          {SPEEDS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={s === speed}
+              onClick={() => setSpeed(s)}
+            >
+              {s * 100}%
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="footer-button"
+          onClick={() =>
+            dispatch({
+              type: 'move-on',
+              moveOn: (state.moveOn === 'clean' ? 'beat' : 'clean') as MoveOn,
+            })
+          }
+        >
+          Move on: <strong>{state.moveOn === 'clean' ? 'when clean' : 'on the beat'}</strong>
+        </button>
+        <button type="button" className="footer-button" onClick={() => dispatch({ type: 'skip' })}>
+          Skip to {skipLabel(state)}
+        </button>
+      </footer>
     </div>
   );
 }

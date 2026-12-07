@@ -7,6 +7,7 @@ import { type Onset, OnsetDetector, type OnsetProfile } from './onsets';
 import { FRAME_SIZE, type PitchReading, PitchTracker } from './pitch';
 import { type StopTail, StopTailDetector } from './stop-tail';
 import { TransientDetector } from './transients';
+import { type ChordTarget, ChordTracker, type StrumResult } from './chord-tracker';
 
 /** Analysis hop: 512 samples (plan 2: 2048-sample frames, hop 512). */
 export const HOP = 512;
@@ -42,7 +43,18 @@ export interface TransientEvent {
   frame: number;
 }
 
-export type DetectorEvent = LevelEvent | OnsetEvent | TailEvent | TransientEvent;
+/** A strum judged against the expected chord (M3; only while a chord target is set). */
+export interface StrumEvent {
+  type: 'strum';
+  strum: StrumResult;
+}
+
+export type DetectorEvent = LevelEvent | OnsetEvent | TailEvent | TransientEvent | StrumEvent;
+
+/** What the chord tracker listens for, and on which kind of input. */
+export interface ChordTargetOptions extends ChordTarget {
+  kind?: 'usb-amp' | 'mic';
+}
 
 export interface DetectorOptions {
   sampleRate: number;
@@ -67,6 +79,8 @@ export class Detector {
   private pitch!: PitchTracker;
   private tails!: StopTailDetector;
   private floor!: NoiseFloor;
+  private chordTarget: ChordTargetOptions | null = null;
+  private chords: ChordTracker | null = null;
   private readonly hop = new Float32Array(HOP);
   private hopFill = 0;
   private readonly frameRing = new Float32Array(FRAME_SIZE);
@@ -101,9 +115,24 @@ export class Detector {
     this.pitch = new PitchTracker(this.sampleRate, this.clarityGate);
     this.tails = new StopTailDetector((HOP / this.sampleRate) * 1000);
     this.floor = new NoiseFloor(hopsPerSecond, 10, 0.05, 8);
+    this.chords = this.chordTarget
+      ? new ChordTracker(this.sampleRate, this.chordTarget, this.chordTarget.kind)
+      : null;
     this.hopFill = 0;
     this.ringFill = 0;
     this.nextFrame = null;
+  }
+
+  /**
+   * Listen for a chord (M3): strums are then judged and reported as 'strum' events.
+   * null stops it. Changing the chord keeps the audio already heard.
+   */
+  setChordTarget(target: ChordTargetOptions | null): void {
+    const kindChanged = (target?.kind ?? 'usb-amp') !== (this.chordTarget?.kind ?? 'usb-amp');
+    this.chordTarget = target;
+    if (!target) this.chords = null;
+    else if (this.chords && !kindChanged) this.chords.setTarget(target);
+    else this.chords = new ChordTracker(this.sampleRate, target, target.kind);
   }
 
   /** The running noise floor (hop RMS, dBFS); -100 until it has learned something. */
@@ -131,15 +160,18 @@ export class Detector {
       }
     }
     this.feed(x, startFrame, events);
+    if (this.chords) for (const strum of this.chords.poll()) events.push({ type: 'strum', strum });
     return events;
   }
 
   private feed(x: Float32Array, startFrame: number, events: DetectorEvent[]): void {
     if (this.nextFrame === null) this.nextFrame = startFrame;
+    this.chords?.pushSamples(x, startFrame);
     for (const frame of this.transients.push(x, startFrame))
       events.push({ type: 'transient', frame });
     for (const onset of this.onsets.push(x, startFrame)) {
       events.push({ type: 'onset', ...onset });
+      this.chords?.onset(onset.frame);
       this.floor.noteAttack(onset.frame / this.sampleRate);
     }
     // Opened while strings ring: the first levels are the guitar, not the room.
@@ -163,6 +195,7 @@ export class Detector {
     const level = measureHop(this.hop);
     this.floor.push(level.rmsDb, hopFrame / this.sampleRate);
     const floorDb = this.floor.db;
+    this.chords?.setFloor(floorDb);
 
     // Keep the last 2048 samples for pitch.
     this.frameRing.copyWithin(0, HOP);
@@ -174,7 +207,10 @@ export class Detector {
       for (let k = 0; k < FRAME_SIZE; k++) sum += this.frame[k]! * this.frame[k]!;
       const frameRmsDb = 10 * Math.log10(sum / FRAME_SIZE + 1e-24);
       const reading = this.pitch.read(this.frame, frameRmsDb, floorDb);
-      if (reading) this.eventPitch = reading;
+      if (reading) {
+        this.eventPitch = reading;
+        this.chords?.pitch(hopFrame + HOP - FRAME_SIZE / 2, reading);
+      }
     }
 
     const tail = this.tails.push(level.rmsDb, hopFrame, floorDb);

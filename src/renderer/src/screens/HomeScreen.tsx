@@ -1,14 +1,13 @@
 import { hrefFor } from '../app/routes';
+import { CHORD_PATH } from '../music/chords';
+import { LESSONS } from '../music/songs';
+import { setParam } from '../music/sets';
+import { chordState, emptyProgress, masteredChords, todaysPlan } from '../practice/progress';
+import { useProgress } from '../practice/useProgress';
 import type { InputStatus } from '../audio/status';
 import { useInputStatus } from '../audio/useInput';
 import { PlayIcon } from '../components/icons';
 import { TopNav } from '../components/TopNav';
-
-// Placeholder data from Main.dc.html. M5 generates today's plan.
-const PLAN = [
-  { title: 'Chords: E, then A to D', detail: '8 min · repeat until clean' },
-  { title: 'Song: House of the Rising Sun', detail: '6 min · verse, wait for me' },
-];
 
 /** The "Amp or mic" tile's line. */
 function inputDetail(status: InputStatus): string {
@@ -20,9 +19,46 @@ function inputDetail(status: InputStatus): string {
 
 export function HomeScreen() {
   const status = useInputStatus();
+  const { doc } = useProgress();
+  const progress = doc ?? emptyProgress();
+  // Today's plan from the player's progress: the weakest chord, the slowest pair, a song.
+  const plan = todaysPlan(progress);
+  const song = plan.song;
+  const steps = [
+    {
+      title: `Chords: ${plan.title}`,
+      detail: '8 min · repeat until clean',
+      href: `#/chord-drill?set=${setParam(plan.set)}`,
+    },
+    {
+      title: `One-minute changes: ${plan.pair[0]} and ${plan.pair[1]}`,
+      detail: '1 min · count your clean changes',
+      href: `#/one-minute?pair=${setParam(plan.pair)}`,
+    },
+    ...(song
+      ? [
+          {
+            title: `Song: ${song.song.title}`,
+            detail: song.unlocked
+              ? `6 min · ${song.song.source === 'lesson' ? 'a lesson in the app' : 'bring your Guitar Pro file'}`
+              : `6 min · after you master ${song.needs.join(', ')}`,
+            href:
+              song.song.source === 'lesson'
+                ? `${hrefFor('play')}?lesson=${song.song.id}`
+                : hrefFor('import'),
+          },
+        ]
+      : []),
+  ];
+  const mastered = masteredChords(progress).size;
+  const nextUp = CHORD_PATH.find((c) => chordState(progress, c) !== 'mastered');
   const tiles = [
-    { to: 'chords', title: 'Chords', detail: '2 mastered · E is next' },
-    { to: 'import', title: 'Songs', detail: '4 songs · add a Guitar Pro file' },
+    {
+      to: 'chords',
+      title: 'Chords',
+      detail: `${mastered} mastered${nextUp ? ` · ${nextUp} is next` : ''}`,
+    },
+    { to: 'import', title: 'Songs', detail: `${LESSONS.length} lessons · add a Guitar Pro file` },
     { to: 'setup', title: 'Amp or mic', detail: inputDetail(status) },
   ] as const;
 
@@ -37,17 +73,17 @@ export function HomeScreen() {
 
         <section className="plan" aria-label="Today's practice">
           <ol className="plan__steps">
-            {PLAN.map((step, i) => (
+            {steps.map((step, i) => (
               <li key={step.title} className="plan__step" data-current={i === 0}>
                 <span className="plan__number">{i + 1}</span>
-                <span className="plan__text">
+                <a href={step.href} className="plan__text">
                   <span className="plan__title">{step.title}</span>
                   <span className="plan__detail">{step.detail}</span>
-                </span>
+                </a>
               </li>
             ))}
           </ol>
-          <a href={hrefFor('chord-drill')} className="start-button">
+          <a href={steps[0]!.href} className="start-button">
             <PlayIcon />
             Start practice
           </a>

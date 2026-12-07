@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { processingStillOn, guitarConstraints } from './constraints';
-import { type SetupSignal, dropFaint, findProblems, meterPercent } from './problems';
+import { type SetupSignal, dropFaint, findProblems, lowEWeak, meterPercent } from './problems';
 import { INITIAL_STATUS, type InputStatus, alertText, pillView } from './status';
 
 const ok: SetupSignal = {
@@ -127,5 +127,33 @@ describe('Ready pill', () => {
   it('offers the microphone when the amp is unplugged', () => {
     expect(alertText({ ...ready, phase: 'unplugged' })).toContain('use the microphone');
     expect(alertText(ready)).toBeNull();
+  });
+});
+
+describe('the weak low E check (M3)', () => {
+  const fine = {
+    strings: ['heard', 'heard', 'heard', 'unsure', 'unsure', 'unsure'] as const,
+    levels: [-12, -8, -10, null, null, null],
+  };
+  const quiet = {
+    strings: ['heard', 'heard', 'heard', 'unsure', 'unsure', 'unsure'] as const,
+    levels: [-34, -8, -10, null, null, null],
+  };
+  const missing = {
+    strings: ['not-heard', 'heard', 'heard', 'unsure', 'unsure', 'unsure'] as const,
+    levels: [-70, -8, -10, null, null, null],
+  };
+  it('needs three of the last four strums to sound weak', () => {
+    expect(lowEWeak([quiet, quiet])).toBe(false);
+    expect(lowEWeak([quiet, fine, missing, quiet])).toBe(true);
+    expect(lowEWeak([quiet, fine, fine, quiet])).toBe(false);
+    expect(lowEWeak([fine, fine, fine, fine, fine])).toBe(false);
+  });
+
+  it('shows one problem box, naming the string by thickness', () => {
+    const p = findProblems({ ...ok, weakLowE: true });
+    expect(p.map((x) => x.id)).toEqual(['weak-low-e']);
+    expect(p[0]!.title).toBe('Your thickest string sounds weak');
+    expect(p[0]!.text).toMatch(/nearest your face/);
   });
 });

@@ -78,7 +78,7 @@ export function analyseRecording(
         result.tails.push(e.tail);
       } else if (e.type === 'transient') {
         result.transients.push(e.frame / sampleRate);
-      } else {
+      } else if (e.type === 'level') {
         result.peakDb = Math.max(result.peakDb, e.peakDb);
         result.clippedSamples += e.clipped;
         result.floorDb = e.floorDb;

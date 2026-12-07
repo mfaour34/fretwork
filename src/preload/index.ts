@@ -24,6 +24,12 @@ const api: FretworkApi = {
     saveInput: (input) => ipcRenderer.invoke(IPC.devicesSaveInput, input),
     select: (deviceId) => ipcRenderer.invoke(IPC.devicesSelect, deviceId),
   },
+  takes: {
+    folder: (session) => ipcRenderer.invoke(IPC.takesFolder, session),
+    saveWav: (session, file, data) => ipcRenderer.invoke(IPC.takesSaveWav, session, file, data),
+    saveManifest: (session, manifest) =>
+      ipcRenderer.invoke(IPC.takesSaveManifest, session, manifest),
+  },
 };
 
 contextBridge.exposeInMainWorld('fretwork', api);

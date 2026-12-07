@@ -8,8 +8,8 @@
 import workletUrl from './capture.worklet.ts?worker&url';
 import DetectWorker from './detect.worker.ts?worker';
 import { type AudioConstraints, guitarConstraints, processingStillOn } from './constraints';
-import type { DetectorEvent } from './dsp/detector';
-import type { WorkerInit, WorkerMessage } from './messages';
+import type { ChordTargetOptions, DetectorEvent } from './dsp/detector';
+import type { WorkerControl, WorkerInit, WorkerMessage } from './messages';
 
 const PROCESSOR = 'fretwork-capture';
 
@@ -45,7 +45,19 @@ export interface InputPipeline {
   listen(fn: EventListener): () => void;
   /** Called once if the device goes away (unplugged, disabled). */
   onEnded(fn: () => void): void;
+  /** Judge strums against a chord (M3), or stop (null). */
+  setChordTarget(target: ChordTargetOptions | null): void;
+  /** Keep the raw samples until stopRecording() (the hidden "Record test takes" screen). */
+  startRecording(): void;
+  stopRecording(): Promise<Recording>;
   close(): void;
+}
+
+export interface Recording {
+  samples: Float32Array;
+  sampleRate: number;
+  /** Capture-clock frame of samples[0]. */
+  startFrame: number;
 }
 
 /** Opens a device with speech processing off and starts detection on it. */
@@ -95,10 +107,20 @@ export async function openInput(
   node.port.postMessage({ type: 'port', port: channel.port1 }, [channel.port1]);
 
   const listeners = new Set<EventListener>();
+  let recordingDone: ((r: Recording) => void) | null = null;
   worker.onmessage = (e: MessageEvent<WorkerMessage>) => {
-    if (e.data.type === 'events') for (const fn of listeners) fn(e.data.events);
-    else console.error('[audio] detection worker:', e.data.message);
+    const msg = e.data;
+    if (msg.type === 'events') for (const fn of listeners) fn(msg.events);
+    else if (msg.type === 'recording') {
+      recordingDone?.({
+        samples: msg.samples,
+        sampleRate: msg.sampleRate,
+        startFrame: msg.startFrame,
+      });
+      recordingDone = null;
+    } else console.error('[audio] detection worker:', msg.message);
   };
+  const control = (msg: WorkerControl) => worker.postMessage(msg);
   worker.onerror = (e) => console.error('[audio] detection worker failed:', e.message);
 
   let closed = false;
@@ -124,6 +146,22 @@ export async function openInput(
     },
     onEnded(fn) {
       endedFns.push(fn);
+    },
+    setChordTarget(target) {
+      if (!closed) control({ type: 'chord-target', target });
+    },
+    startRecording() {
+      if (!closed) control({ type: 'record', on: true });
+    },
+    stopRecording() {
+      return new Promise<Recording>((resolve, reject) => {
+        if (closed) {
+          reject(new Error('The input was closed'));
+          return;
+        }
+        recordingDone = resolve;
+        control({ type: 'record', on: false });
+      });
     },
     close() {
       if (closed) return;

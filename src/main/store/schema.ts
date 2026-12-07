@@ -55,7 +55,25 @@ const profileChecks: Record<ProfileDocKey, Check> = {
   profile: (d) =>
     isProfileId(d.id) && typeof d.name === 'string' && typeof d.createdAt === 'string',
   chordProgress: (d) =>
-    Array.isArray(d.chords) && d.chords.every((c) => isRecord(c) && typeof c.name === 'string'),
+    Array.isArray(d.chords) &&
+    d.chords.every(
+      (c) =>
+        isRecord(c) &&
+        typeof c.name === 'string' &&
+        typeof c.bestPerMinute === 'number' &&
+        typeof c.cleanRate === 'number',
+    ) &&
+    (d.pairs === undefined ||
+      (Array.isArray(d.pairs) &&
+        d.pairs.every(
+          (p) =>
+            isRecord(p) &&
+            typeof p.a === 'string' &&
+            typeof p.b === 'string' &&
+            typeof p.best === 'number' &&
+            Array.isArray(p.tries) &&
+            p.tries.every((t) => typeof t === 'number'),
+        ))),
 };
 
 export function defaultGlobalDoc<K extends GlobalDocKey>(key: K): GlobalDocs[K] {

@@ -1,0 +1,270 @@
+// Chord progress per player (plan M3): strum results, one-minute changes per pair, the
+// chord path's unlock rules, mastered chords, and today's plan. Pure: the screens load and
+// save the document through the store (progress/chords.json).
+
+import type { ChordProgress, PairProgress } from '../../../shared/model';
+import { type ChordProgressDoc, SCHEMA_VERSION } from '../../../shared/store-types';
+import { CHORD_NAMES, type ChordName, OPEN_PATH, POWER_PATH, isChordName } from '../music/chords';
+import { type SongStatus, songsForPlayer } from '../music/songs';
+
+/** The next chord on the path unlocks at this many changes a minute (plan M3). */
+export const UNLOCK_PER_MINUTE = 30;
+/** One-minute changes at this count mean the chord is mastered (JustinGuitar). */
+export const MASTERED_PER_MINUTE = 60;
+/** How fast the clean rate follows new strums (a running average). */
+const CLEAN_RATE_STEP = 0.1;
+/** One-minute tries kept per pair. */
+const TRIES_KEPT = 6;
+
+export function emptyProgress(): ChordProgressDoc {
+  return { schemaVersion: SCHEMA_VERSION, chords: [], pairs: [] };
+}
+
+/** A document from disk, with the M3 fields filled in and unknown chords dropped. */
+export function normaliseProgress(doc: ChordProgressDoc | null | undefined): ChordProgressDoc {
+  if (!doc) return emptyProgress();
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    chords: doc.chords.filter((c) => isChordName(c.name)),
+    pairs: (doc.pairs ?? []).filter((p) => isChordName(p.a) && isChordName(p.b)),
+  };
+}
+
+function chordOf(doc: ChordProgressDoc, name: string): ChordProgress | undefined {
+  return doc.chords.find((c) => c.name === name);
+}
+
+export function pairKey(a: string, b: string): string {
+  return [a, b].sort().join('|');
+}
+
+export function pairOf(doc: ChordProgressDoc, a: string, b: string): PairProgress | undefined {
+  return (doc.pairs ?? []).find((p) => pairKey(p.a, p.b) === pairKey(a, b));
+}
+
+/** Best one-minute count for a chord: its own record or any pair it is in. */
+export function bestOf(doc: ChordProgressDoc, name: string): number {
+  let best = chordOf(doc, name)?.bestPerMinute ?? 0;
+  for (const p of doc.pairs ?? []) if (p.a === name || p.b === name) best = Math.max(best, p.best);
+  return best;
+}
+
+function practised(doc: ChordProgressDoc, name: string): boolean {
+  return (
+    (chordOf(doc, name)?.strums ?? 0) > 0 ||
+    (doc.pairs ?? []).some((p) => (p.a === name || p.b === name) && p.tries.length > 0)
+  );
+}
+
+/**
+ * Unlock rules. The first two open chords (A and D) are open from the start, since changes
+ * need a pair. Each next chord unlocks when the one before it reaches UNLOCK_PER_MINUTE. The
+ * power-chord stage comes after the open chords: F5 and Bb5 open together when G reaches
+ * it, then Ab5 and Db5 in turn. A chord practised from a ready-made set or "Pick my own
+ * chords" counts as unlocked too.
+ */
+export function isUnlocked(doc: ChordProgressDoc, name: ChordName): boolean {
+  if (practised(doc, name)) return true;
+  const open = OPEN_PATH.indexOf(name);
+  if (open >= 0) {
+    if (open < 2) return true;
+    const prev = OPEN_PATH[open - 1]!;
+    return isUnlocked(doc, prev) && bestOf(doc, prev) >= UNLOCK_PER_MINUTE;
+  }
+  const power = POWER_PATH.indexOf(name);
+  const prev = power < 2 ? OPEN_PATH[OPEN_PATH.length - 1]! : POWER_PATH[power - 1]!;
+  return isUnlocked(doc, prev) && bestOf(doc, prev) >= UNLOCK_PER_MINUTE;
+}
+
+export type ChordState = ChordProgress['state'];
+
+export function chordState(doc: ChordProgressDoc, name: ChordName): ChordState {
+  if (!isUnlocked(doc, name)) return 'locked';
+  if (bestOf(doc, name) >= MASTERED_PER_MINUTE) return 'mastered';
+  return practised(doc, name) ? 'learning' : 'new';
+}
+
+export interface PathChord {
+  name: ChordName;
+  state: ChordState;
+  best: number;
+}
+
+export function pathStates(doc: ChordProgressDoc, path: readonly ChordName[]): PathChord[] {
+  return path.map((name) => ({ name, state: chordState(doc, name), best: bestOf(doc, name) }));
+}
+
+export function masteredChords(doc: ChordProgressDoc): Set<ChordName> {
+  return new Set(CHORD_NAMES.filter((n) => chordState(doc, n) === 'mastered'));
+}
+
+/** Keeps each chord's stored state in step with the rules (for anyone reading the file). */
+function withStates(doc: ChordProgressDoc): ChordProgressDoc {
+  return {
+    ...doc,
+    chords: doc.chords.map((c) => ({ ...c, state: chordState(doc, c.name as ChordName) })),
+  };
+}
+
+// ---------------------------------------------------------------- recording practice
+
+export interface SessionStrums {
+  /** Strums judged per chord, and how many were clean. */
+  counts: Partial<Record<ChordName, { strums: number; clean: number }>>;
+  /** Measured change times (ms) per pair key. */
+  changes: Record<string, number[]>;
+}
+
+export function emptySession(): SessionStrums {
+  return { counts: {}, changes: {} };
+}
+
+/** Adds a session's strums and change times to the document. */
+export function recordSession(
+  doc: ChordProgressDoc,
+  session: SessionStrums,
+  now: Date = new Date(),
+): ChordProgressDoc {
+  const chords = [...doc.chords];
+  for (const [name, c] of Object.entries(session.counts) as [
+    ChordName,
+    { strums: number; clean: number },
+  ][]) {
+    if (!c.strums) continue;
+    const i = chords.findIndex((x) => x.name === name);
+    const old: ChordProgress =
+      i >= 0 ? chords[i]! : { name, bestPerMinute: 0, cleanRate: 0, state: 'new', strums: 0 };
+    // A running average over strums, started from the first session's own rate.
+    let rate = old.strums ? old.cleanRate : c.clean / c.strums;
+    if (old.strums) {
+      for (let k = 0; k < c.strums; k++) {
+        const x = k < c.clean ? 1 : 0;
+        rate += CLEAN_RATE_STEP * (x - rate);
+      }
+    }
+    const next: ChordProgress = {
+      ...old,
+      cleanRate: Math.round(rate * 1000) / 1000,
+      strums: (old.strums ?? 0) + c.strums,
+      lastPracticedAt: now.toISOString(),
+    };
+    if (i >= 0) chords[i] = next;
+    else chords.push(next);
+  }
+  const pairs = [...(doc.pairs ?? [])];
+  for (const [key, times] of Object.entries(session.changes)) {
+    if (!times.length) continue;
+    const [a, b] = key.split('|') as [string, string];
+    const mean = times.reduce((s, t) => s + t, 0) / times.length;
+    const i = pairs.findIndex((p) => pairKey(p.a, p.b) === key);
+    if (i >= 0) {
+      const old = pairs[i]!;
+      const ms = old.changeMs === null ? mean : 0.6 * old.changeMs + 0.4 * mean;
+      pairs[i] = { ...old, changeMs: Math.round(ms) };
+    } else {
+      pairs.push({ a, b, best: 0, tries: [], changeMs: Math.round(mean) });
+    }
+  }
+  return withStates({ ...doc, chords, pairs });
+}
+
+/** Saves a one-minute changes count for a pair; updates both chords' best. */
+export function recordOneMinute(
+  doc: ChordProgressDoc,
+  a: ChordName,
+  b: ChordName,
+  count: number,
+  now: Date = new Date(),
+): ChordProgressDoc {
+  const pairs = [...(doc.pairs ?? [])];
+  const i = pairs.findIndex((p) => pairKey(p.a, p.b) === pairKey(a, b));
+  const old: PairProgress = i >= 0 ? pairs[i]! : { a, b, best: 0, tries: [], changeMs: null };
+  const next: PairProgress = {
+    ...old,
+    best: Math.max(old.best, count),
+    tries: [...old.tries, count].slice(-TRIES_KEPT),
+  };
+  if (i >= 0) pairs[i] = next;
+  else pairs.push(next);
+  const chords = [...doc.chords];
+  for (const name of [a, b]) {
+    const j = chords.findIndex((c) => c.name === name);
+    const c: ChordProgress =
+      j >= 0 ? chords[j]! : { name, bestPerMinute: 0, cleanRate: 0, state: 'new', strums: 0 };
+    const updated = {
+      ...c,
+      bestPerMinute: Math.max(c.bestPerMinute, count),
+      lastPracticedAt: now.toISOString(),
+    };
+    if (j >= 0) chords[j] = updated;
+    else chords.push(updated);
+  }
+  return withStates({ ...doc, chords, pairs });
+}
+
+// ---------------------------------------------------------------- today's plan
+
+export interface TodaysPlan {
+  /** The chord with the lowest clean rate (or the newest one to learn). */
+  weakest: ChordName;
+  /** The pair with the slowest changes (or the first pair to learn). */
+  pair: [ChordName, ChordName];
+  /** The drill set: the weakest chord, then the pair, then a mix of them. */
+  set: ChordName[];
+  /** "E, then A to D" */
+  title: string;
+  song: SongStatus | null;
+}
+
+function unlockedPath(doc: ChordProgressDoc): ChordName[] {
+  return [...OPEN_PATH, ...POWER_PATH].filter((n) => isUnlocked(doc, n));
+}
+
+export function todaysPlan(doc: ChordProgressDoc): TodaysPlan {
+  const unlocked = unlockedPath(doc);
+  const learning = unlocked.filter((n) => chordState(doc, n) !== 'mastered');
+  const pool = learning.length ? learning : unlocked;
+
+  // Weakest: the lowest clean rate among chords with enough strums; else the first new one.
+  const measured = pool
+    .map((n) => ({ n, c: chordOf(doc, n) }))
+    .filter((x) => (x.c?.strums ?? 0) >= 5);
+  const fresh = pool.find((n) => !practised(doc, n));
+  let weakest: ChordName;
+  if (measured.length) {
+    measured.sort((x, y) => x.c!.cleanRate - y.c!.cleanRate);
+    const worst = measured[0]!;
+    weakest = fresh && worst.c!.cleanRate > 0.8 ? fresh : worst.n;
+  } else {
+    weakest = fresh ?? pool[0] ?? 'A';
+  }
+
+  // Slowest pair: among the pairs of unlocked, not yet mastered chords, the slowest change
+  // (or the lowest count); else the newest chord with the one before it on the path.
+  const candidates = (doc.pairs ?? []).filter(
+    (p) =>
+      isChordName(p.a) &&
+      isChordName(p.b) &&
+      unlocked.includes(p.a) &&
+      unlocked.includes(p.b) &&
+      Math.min(bestOf(doc, p.a), bestOf(doc, p.b)) < MASTERED_PER_MINUTE,
+  );
+  let pair: [ChordName, ChordName];
+  if (candidates.length) {
+    candidates.sort((x, y) => (y.changeMs ?? 0) - (x.changeMs ?? 0) || x.best - y.best);
+    pair = [candidates[0]!.a as ChordName, candidates[0]!.b as ChordName];
+  } else {
+    const newest = pool[pool.length - 1] ?? 'D';
+    const path = [...OPEN_PATH, ...POWER_PATH];
+    const i = path.indexOf(newest);
+    pair = i > 0 ? [path[i - 1]!, newest] : ['A', 'D'];
+  }
+
+  const set = [...new Set<ChordName>([weakest, ...pair])];
+  const title = pair.includes(weakest)
+    ? `${pair[0]} to ${pair[1]}`
+    : `${weakest}, then ${pair[0]} to ${pair[1]}`;
+  const songs = songsForPlayer(masteredChords(doc));
+  const song = songs.find((s) => s.unlocked) ?? songs[0] ?? null;
+  return { weakest, pair, set, title, song };
+}

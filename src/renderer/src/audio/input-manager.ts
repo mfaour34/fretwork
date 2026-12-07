@@ -4,6 +4,7 @@
 
 import type { InputProfile } from '../../../shared/model';
 import type { DevicesDoc } from '../../../shared/store-types';
+import type { ChordTarget } from './dsp/chord-tracker';
 import type { DetectorEvent } from './dsp/detector';
 import {
   type DeviceRecord,
@@ -13,7 +14,7 @@ import {
   friendlyName,
   inputCandidates,
 } from './dsp/devices';
-import { type EventListener, type InputPipeline, openInput } from './engine';
+import { type EventListener, type InputPipeline, type Recording, openInput } from './engine';
 import { LOW_PEAK_DB, recentLoudestDb } from './problems';
 import { INITIAL_STATUS, type InputStatus } from './status';
 
@@ -107,6 +108,7 @@ export class InputManager {
   private hearingUntil = 0;
   private clipUntil = 0;
   private openedAt = 0;
+  private chordTarget: ChordTarget | null = null;
 
   // ---------------------------------------------------------------- subscriptions
 
@@ -127,6 +129,34 @@ export class InputManager {
   listen(fn: EventListener): () => void {
     this.eventListeners.add(fn);
     return () => this.eventListeners.delete(fn);
+  }
+
+  /**
+   * Judge strums against this chord (M3) on whichever input is open, now and after it is
+   * reopened; null stops it. Strum results arrive as 'strum' events through listen().
+   */
+  setChordTarget(target: ChordTarget | null): void {
+    this.chordTarget = target;
+    this.applyChordTarget();
+  }
+
+  private applyChordTarget(): void {
+    const kind = this.status.kind === 'mic' ? 'mic' : 'usb-amp';
+    this.pipeline?.setChordTarget(this.chordTarget ? { ...this.chordTarget, kind } : null);
+  }
+
+  /** Starts keeping the raw samples of the open input (the "Record test takes" screen). */
+  startRecording(): boolean {
+    if (!this.pipeline) return false;
+    this.pipeline.startRecording();
+    return true;
+  }
+
+  /** The samples since startRecording(), or null if the input closed meanwhile. */
+  async stopRecording(): Promise<Recording | null> {
+    const p = this.pipeline;
+    if (!p) return null;
+    return p.stopRecording().catch(() => null);
   }
 
   /** Sample rate and channel count of the open input, if any. */
@@ -263,6 +293,7 @@ export class InputManager {
       name: friendlyName(pipeline.label),
       processingOn: pipeline.processingOn,
     });
+    this.applyChordTarget();
     return true;
   }
 

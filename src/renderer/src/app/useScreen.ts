@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
 import { type ScreenId, SCREEN_TITLES, screenFromHash } from './routes';
 
-/** The current screen, following the URL hash. Links use plain `href="#/…"`. */
-export function useScreen(): ScreenId {
-  const [screen, setScreen] = useState<ScreenId>(() => screenFromHash(window.location.hash));
+/**
+ * The current screen and its hash, following the URL. Links use plain `href="#/…"`. The
+ * hash includes the screen's options ("#/chord-drill?set=A,D"), so a link to the same
+ * screen with other options starts it afresh.
+ */
+export function useScreen(): { screen: ScreenId; hash: string } {
+  const [hash, setHash] = useState(() => window.location.hash);
+  const screen = screenFromHash(hash);
 
   useEffect(() => {
-    const onChange = (): void => setScreen(screenFromHash(window.location.hash));
+    const onChange = (): void => setHash(window.location.hash);
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
@@ -16,5 +21,5 @@ export function useScreen(): ScreenId {
     window.scrollTo(0, 0);
   }, [screen]);
 
-  return screen;
+  return { screen, hash };
 }

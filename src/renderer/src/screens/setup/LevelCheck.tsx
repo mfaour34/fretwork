@@ -1,6 +1,9 @@
 // Setup step 2: "Strum all six strings". A level bar, and only the problems.
 
 import { useCallback, useState } from 'react';
+import type { StrumResult } from '../../audio/dsp/chord-tracker';
+import { OPEN_STRINGS_TARGET } from '../../music/targets';
+import { useStrums } from '../../practice/useStrums';
 import type { InputProfile } from '../../../../shared/model';
 import type { DetectorEvent } from '../../audio/dsp/detector';
 import { type InputCandidate, type InputKind, friendlyName } from '../../audio/dsp/devices';
@@ -10,6 +13,7 @@ import {
   METER_GOOD_TO,
   type Problem,
   findProblems,
+  lowEWeak,
   meterPercent,
 } from '../../audio/problems';
 import { useDetectorEvents, useInputLevel, useInputStatus } from '../../audio/useInput';
@@ -42,6 +46,13 @@ export function LevelCheck({
   const [strumPeaks, setStrumPeaks] = useState<number[]>([]);
   const [tails, setTails] = useState<StopTail[]>([]);
   const [choosing, setChoosing] = useState(false);
+  // The weak low E check: every strum of the open strings is judged string by string.
+  const [openStrums, setOpenStrums] = useState<StrumResult[]>([]);
+  const onStrum = useCallback(
+    (s: StrumResult) => setOpenStrums((list) => [...list, s].slice(-6)),
+    [],
+  );
+  useStrums(status.phase === 'ready' ? OPEN_STRINGS_TARGET : null, onStrum);
 
   const onEvents = useCallback((events: DetectorEvent[]) => {
     const peaks = events.filter((e) => e.type === 'onset').map((e) => e.peakDb);
@@ -58,6 +69,7 @@ export function LevelCheck({
     recentlyClipped: level.clipping,
     reverb: reverbVerdict(tails),
     processingOn: status.processingOn,
+    weakLowE: lowEWeak(openStrums),
   });
 
   const name = status.name ?? friendlyName(device.label);
@@ -200,6 +212,7 @@ export function LevelCheck({
                   setChoosing(false);
                   setStrumPeaks([]);
                   setTails([]);
+                  setOpenStrums([]);
                   onSwitch(c);
                 }}
               >

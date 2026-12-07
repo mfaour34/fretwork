@@ -22,6 +22,9 @@ export const IPC = {
   profilesSetActive: 'profiles:set-active',
   devicesSaveInput: 'devices:save-input',
   devicesSelect: 'devices:select',
+  takesFolder: 'takes:folder',
+  takesSaveWav: 'takes:save-wav',
+  takesSaveManifest: 'takes:save-manifest',
 } as const;
 
 export interface FretworkApi {
@@ -52,5 +55,14 @@ export interface FretworkApi {
     saveInput(input: InputProfile): Promise<DevicesDoc>;
     /** Chooses the input to use on this PC; null clears the choice. */
     select(deviceId: string | null): Promise<DevicesDoc>;
+  };
+  /**
+   * The hidden "Record test takes" screen (M3): labelled WAVs and a manifest in
+   * <userData>/test-takes/<session>/. Each call returns the path written.
+   */
+  takes: {
+    folder(session: string): Promise<string>;
+    saveWav(session: string, file: string, data: Uint8Array): Promise<string>;
+    saveManifest(session: string, manifest: object): Promise<string>;
   };
 }

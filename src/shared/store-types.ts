@@ -1,7 +1,7 @@
 // The documents the store keeps on disk, and their defaults.
 // Every document carries `schemaVersion` so later milestones can migrate old files.
 
-import type { ChordProgress, InputProfile } from './model';
+import type { ChordProgress, InputProfile, PairProgress } from './model';
 
 export const SCHEMA_VERSION = 1;
 
@@ -38,6 +38,8 @@ export interface ProfileDoc extends Versioned {
 /** <userData>/profiles/<id>/progress/chords.json (filled in by M3). */
 export interface ChordProgressDoc extends Versioned {
   chords: ChordProgress[];
+  /** One-minute changes per pair. Missing in files written before M3. */
+  pairs?: PairProgress[];
 }
 
 /** Documents shared by both players on this PC. */

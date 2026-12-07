@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import type { ChordProgressDoc } from '../../../shared/store-types';
+import {
+  chordState,
+  emptyProgress,
+  isUnlocked,
+  masteredChords,
+  normaliseProgress,
+  pathStates,
+  recordOneMinute,
+  recordSession,
+  todaysPlan,
+} from './progress';
+import { OPEN_PATH, POWER_PATH } from '../music/chords';
+
+const NOW = new Date('2026-12-07T10:00:00Z');
+
+function withPair(
+  doc: ChordProgressDoc,
+  a: 'A' | 'D' | 'E' | 'Em' | 'G' | 'C' | 'F5' | 'Bb5',
+  b: typeof a,
+  count: number,
+) {
+  return recordOneMinute(doc, a, b, count, NOW);
+}
+
+describe('chord path unlock rules', () => {
+  it('starts with A and D open, everything else locked', () => {
+    const doc = emptyProgress();
+    expect(pathStates(doc, OPEN_PATH).map((c) => c.state)).toEqual([
+      'new',
+      'new',
+      'locked',
+      'locked',
+      'locked',
+      'locked',
+      'locked',
+      'locked',
+    ]);
+    expect(pathStates(doc, POWER_PATH).every((c) => c.state === 'locked')).toBe(true);
+  });
+
+  it('the next chord unlocks at 30 changes a minute', () => {
+    let doc = withPair(emptyProgress(), 'A', 'D', 29);
+    expect(isUnlocked(doc, 'E')).toBe(false);
+    doc = withPair(doc, 'A', 'D', 30);
+    expect(isUnlocked(doc, 'E')).toBe(true);
+    expect(isUnlocked(doc, 'Em')).toBe(false);
+    expect(chordState(doc, 'A')).toBe('learning');
+    expect(chordState(doc, 'E')).toBe('new');
+  });
+
+  it('60 a minute is mastered', () => {
+    const doc = withPair(emptyProgress(), 'A', 'D', 60);
+    expect(chordState(doc, 'A')).toBe('mastered');
+    expect([...masteredChords(doc)].sort()).toEqual(['A', 'D']);
+  });
+
+  it('the power-chord stage opens after G, two chords at a time', () => {
+    let doc = emptyProgress();
+    const path = ['A', 'D', 'E', 'Em', 'Am', 'Dm', 'C', 'G'] as const;
+    for (let i = 1; i < path.length; i++)
+      doc = recordOneMinute(doc, path[i - 1]!, path[i]!, 31, NOW);
+    expect(isUnlocked(doc, 'G')).toBe(true);
+    expect(isUnlocked(doc, 'F5')).toBe(true);
+    expect(isUnlocked(doc, 'Bb5')).toBe(true);
+    expect(isUnlocked(doc, 'Ab5')).toBe(false);
+    doc = withPair(doc, 'F5', 'Bb5', 30);
+    expect(isUnlocked(doc, 'Ab5')).toBe(true);
+    expect(isUnlocked(doc, 'Db5')).toBe(false);
+  });
+
+  it('a chord practised from a ready-made set counts as unlocked', () => {
+    const doc = recordSession(
+      emptyProgress(),
+      { counts: { F5: { strums: 4, clean: 2 } }, changes: {} },
+      NOW,
+    );
+    expect(chordState(doc, 'F5')).toBe('learning');
+    expect(chordState(doc, 'Bb5')).toBe('locked');
+  });
+});
+
+describe('recording practice', () => {
+  it('keeps a running clean rate and the strum count', () => {
+    let doc = recordSession(
+      emptyProgress(),
+      { counts: { A: { strums: 10, clean: 5 } }, changes: {} },
+      NOW,
+    );
+    expect(doc.chords[0]).toMatchObject({
+      name: 'A',
+      cleanRate: 0.5,
+      strums: 10,
+      lastPracticedAt: NOW.toISOString(),
+    });
+    doc = recordSession(doc, { counts: { A: { strums: 10, clean: 10 } }, changes: {} }, NOW);
+    expect(doc.chords[0]!.cleanRate).toBeGreaterThan(0.75);
+    expect(doc.chords[0]!.strums).toBe(20);
+  });
+
+  it('keeps the best and the last six one-minute counts per pair, both ways round', () => {
+    let doc = emptyProgress();
+    for (const n of [22, 26, 31, 33, 38, 41, 35]) doc = withPair(doc, 'A', 'D', n);
+    doc = withPair(doc, 'D' as 'A', 'A' as 'D', 20);
+    expect(doc.pairs).toHaveLength(1);
+    expect(doc.pairs![0]).toMatchObject({ best: 41, tries: [31, 33, 38, 41, 35, 20] });
+    expect(doc.chords.find((c) => c.name === 'D')!.bestPerMinute).toBe(41);
+  });
+
+  it('averages change times per pair', () => {
+    const doc = recordSession(
+      emptyProgress(),
+      { counts: {}, changes: { 'A|D': [1000, 2000] } },
+      NOW,
+    );
+    expect(doc.pairs![0]).toMatchObject({ a: 'A', b: 'D', changeMs: 1500 });
+  });
+
+  it('reads documents written before M3', () => {
+    const doc = normaliseProgress({
+      schemaVersion: 1,
+      chords: [
+        { name: 'A', bestPerMinute: 3, cleanRate: 0, state: 'new' },
+        { name: 'X', bestPerMinute: 0, cleanRate: 0, state: 'new' },
+      ],
+    });
+    expect(doc.pairs).toEqual([]);
+    expect(doc.chords.map((c) => c.name)).toEqual(['A']);
+  });
+});
+
+describe("today's plan", () => {
+  it('a new player: A to D, and a song to aim for', () => {
+    const plan = todaysPlan(emptyProgress());
+    expect(plan.pair).toEqual(['A', 'D']);
+    expect(plan.set).toEqual(['A', 'D']);
+    expect(plan.title).toBe('A to D');
+    expect(plan.song).not.toBeNull();
+    expect(plan.song!.unlocked).toBe(false);
+  });
+
+  it('the weakest chord, then the slowest pair', () => {
+    let doc = withPair(emptyProgress(), 'A', 'D', 31);
+    doc = withPair(doc, 'D', 'E', 25);
+    doc = recordSession(
+      doc,
+      {
+        counts: {
+          A: { strums: 20, clean: 18 },
+          D: { strums: 20, clean: 16 },
+          E: { strums: 20, clean: 6 },
+        },
+        changes: { 'A|D': [900], 'D|E': [2500] },
+      },
+      NOW,
+    );
+    const plan = todaysPlan(doc);
+    expect(plan.weakest).toBe('E');
+    expect(plan.pair).toEqual(['D', 'E']);
+    expect(plan.title).toBe('D to E');
+    doc = recordSession(doc, { counts: { A: { strums: 30, clean: 0 } }, changes: {} }, NOW);
+    expect(todaysPlan(doc).title).toBe('A, then D to E');
+  });
+
+  it('offers a song the player can play once its chords are mastered', () => {
+    let doc = withPair(emptyProgress(), 'A', 'D', 60);
+    doc = withPair(doc, 'D', 'E', 60);
+    const plan = todaysPlan(doc);
+    expect(plan.song!.unlocked).toBe(true);
+    expect(plan.song!.song.chords.every((c) => ['A', 'D', 'E'].includes(c))).toBe(true);
+  });
+});

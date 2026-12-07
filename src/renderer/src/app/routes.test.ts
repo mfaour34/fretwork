@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { SCREEN_IDS, hrefFor, navSection, screenFromHash } from './routes';
 
 describe('routes', () => {
-  it('has the 8 screens from the plan', () => {
-    expect(SCREEN_IDS).toHaveLength(8);
+  it('has the 8 screens from the plan, plus the hidden test-takes screen', () => {
+    expect(SCREEN_IDS).toHaveLength(9);
+    expect(SCREEN_IDS).toContain('record-takes');
   });
 
   it('reads the screen from the hash', () => {

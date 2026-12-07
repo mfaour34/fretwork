@@ -131,4 +131,24 @@ describe('IPC argument checks', () => {
     expect(await call(IPC.devicesSaveInput, input)).toMatchObject({ inputs: [input] });
     expect(await call(IPC.devicesSelect, 'amp-1')).toMatchObject({ selectedDeviceId: 'amp-1' });
   });
+
+  it('saves test takes under the data folder, and refuses bad names', async () => {
+    const folder = await call(IPC.takesFolder, 'session-1');
+    expect(folder).toBe(join(root, 'test-takes', 'session-1'));
+    const bytes = new Uint8Array(48);
+    bytes.set([82, 73, 70, 70], 0); // RIFF
+    bytes.set([87, 65, 86, 69], 8); // WAVE
+    expect(await call(IPC.takesSaveWav, 'session-1', 'A-clean.wav', bytes)).toBe(
+      join(root, 'test-takes', 'session-1', 'A-clean.wav'),
+    );
+    expect(await call(IPC.takesSaveManifest, 'session-1', { takes: [] })).toBe(
+      join(root, 'test-takes', 'session-1', 'manifest.json'),
+    );
+    await expect(call(IPC.takesSaveWav, '..', 'A.wav', bytes)).rejects.toThrow();
+    await expect(call(IPC.takesSaveWav, 'session-1', '../../A.wav', bytes)).rejects.toThrow();
+    expect(await readdir(join(root, 'test-takes', 'session-1'))).toEqual([
+      'A-clean.wav',
+      'manifest.json',
+    ]);
+  });
 });

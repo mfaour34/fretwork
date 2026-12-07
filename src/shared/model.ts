@@ -56,7 +56,26 @@ export interface InputProfile {
 
 export interface ChordProgress {
   name: string;
+  /** Best one-minute changes count in any pair with this chord. */
   bestPerMinute: number;
+  /** Share of recent strums that were clean (0..1, a running average). */
   cleanRate: number;
   state: 'new' | 'learning' | 'mastered' | 'locked';
+  /** Strums judged (M3). */
+  strums?: number;
+  /** When the player last practised it (ISO time). */
+  lastPracticedAt?: string;
+}
+
+/** One-minute changes between two chords (M3). */
+export interface PairProgress {
+  /** The two chords, in the order they were practised. */
+  a: string;
+  b: string;
+  /** Best count of clean changes in a minute. */
+  best: number;
+  /** The last few counts, oldest first (at most 6). */
+  tries: number[];
+  /** Average time to change (ms), from the drill; null until measured. */
+  changeMs: number | null;
 }
