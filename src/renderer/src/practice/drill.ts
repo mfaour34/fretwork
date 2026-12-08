@@ -156,6 +156,14 @@ function intro(step: Step, moveOn: MoveOn): Feedback {
         icon: '3',
       };
     default:
+      if (step.chords.length === 1) {
+        return {
+          title: `Keep strumming ${a}`,
+          text: "Let each strum ring. Keep going until you press I'm done.",
+          tone: 'neutral',
+          icon: '4',
+        };
+      }
       return {
         title: `Mix: ${setLabel(step.chords)}`,
         text: "Keep going round until you press I'm done.",
@@ -352,8 +360,17 @@ function onStrum(
   };
   if (!clean) return next;
 
-  // A clean strum of the target: time the change into it, count it, maybe move on.
-  if (st.stage !== 'hold' && s.previous && s.changeFrom !== null && !s.changeTimed) {
+  // A clean strum of the target: time the change into it, count it, maybe move on. Only a
+  // change between two different chords is timed: a one-chord mix, or a pair step that
+  // starts on the chord the last pair ended on, used to save "D to D" (the plan then
+  // suggested practising D to D).
+  if (
+    st.stage !== 'hold' &&
+    s.previous &&
+    s.previous !== chord &&
+    s.changeFrom !== null &&
+    !s.changeTimed
+  ) {
     const ms = (time - s.changeFrom) * 1000;
     if (ms > 0 && ms < MAX_CHANGE_MS) {
       const key = pairKey(s.previous, chord);
@@ -422,7 +439,7 @@ export function drillReducer(s: DrillState, a: DrillAction): DrillState {
 /** "Skip to D", "Skip to changes": what the skip button leads to. */
 export function skipLabel(s: DrillState): string {
   const st = currentStep(s);
-  if (st.stage === 'mix') return lane(s).next[0]!;
+  if (st.stage === 'mix') return st.chords.length > 1 ? lane(s).next[0]! : 'the next strum';
   const nextStep = s.steps[s.step + 1];
   if (!nextStep) return 'the mix';
   if (nextStep.stage === 'changes') return `${nextStep.chords[0]} to ${nextStep.chords[1]}`;

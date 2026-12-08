@@ -222,3 +222,24 @@ describe('the drill state machine', () => {
     expect(s.session.counts.A).toEqual({ strums: 1, clean: 1 });
   });
 });
+
+describe('changes are always between two different chords (the "D to D" plan)', () => {
+  it('a one-chord drill never times a change from the chord to itself', () => {
+    let s = initialDrill(['D']);
+    while (currentStep(s).stage !== 'mix') s = drillReducer(s, { type: 'skip' });
+    s = play(s, [strum('D', 'clean'), strum('D', 'clean'), strum('D', 'clean')]);
+    expect(s.session.counts.D).toEqual({ strums: 3, clean: 3 });
+    expect(Object.keys(s.session.changes)).toEqual([]);
+  });
+
+  it('a new pair step does not time a change from the chord the last pair ended on', () => {
+    let s = initialDrill(['A', 'D', 'E']);
+    while (currentStep(s).stage !== 'changes') s = drillReducer(s, { type: 'skip' });
+    // A to D, ten clean changes: it ends on D, and the next step (D to E) starts on D.
+    for (let k = 0; k < CHANGES_CLEAN; k++)
+      s = drillReducer(s, { type: 'strum', result: strum(target(s), 'clean'), time: 50 + k });
+    expect(currentStep(s).chords).toEqual(['D', 'E']);
+    s = drillReducer(s, { type: 'strum', result: strum('D', 'clean'), time: 60 });
+    expect(Object.keys(s.session.changes).sort()).toEqual(['A|D']);
+  });
+});

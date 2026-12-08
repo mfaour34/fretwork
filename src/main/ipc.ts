@@ -4,6 +4,7 @@ import { BrowserWindow, app, dialog, ipcMain } from 'electron';
 import { electronBackupDialogs } from './backup-dialogs';
 import { createIpcHandlers } from './ipc-handlers';
 import type { AppLocation } from './permissions';
+import { soundFontLoader, soundFontPath } from './sound-font';
 import { SONG_DIALOG_FILTERS } from './songs';
 import type { Store } from './store/store';
 
@@ -29,6 +30,7 @@ export function registerIpc(store: Store, location: AppLocation): void {
     () => app.getVersion(),
     pickSongFile,
     electronBackupDialogs,
+    soundFontLoader(soundFontPath(app.isPackaged, process.resourcesPath, app.getAppPath())),
   );
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, (event, ...args: unknown[]) => handler(event, ...args));

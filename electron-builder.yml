@@ -38,3 +38,12 @@ nsis:
   uninstallerIcon: build/icon.ico
   uninstallDisplayName: Fretwork
   artifactName: Fretwork-Setup-${version}-x64.${ext}
+# The SoundFont for the backing band and the Listen guitar (GeneralUser GS 2.0.3, 32 MB, M6):
+# outside the asar, in <resources>/soundfont/. The main process reads it (src/main/sound-font.ts).
+extraResources:
+  - from: resources/soundfont
+    to: soundfont
+    filter:
+      - GeneralUser-GS.sf2
+      - GeneralUser-GS-LICENSE.txt
+      - SOURCE.md

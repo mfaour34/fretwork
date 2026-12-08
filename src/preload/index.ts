@@ -40,6 +40,9 @@ const api: FretworkApi = {
     export: (profileId) => ipcRenderer.invoke(IPC.backupExport, profileId),
     import: (profileId) => ipcRenderer.invoke(IPC.backupImport, profileId),
   },
+  audio: {
+    soundFont: () => ipcRenderer.invoke(IPC.audioSoundFont),
+  },
 };
 
 contextBridge.exposeInMainWorld('fretwork', api);

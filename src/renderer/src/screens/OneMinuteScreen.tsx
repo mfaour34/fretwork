@@ -2,13 +2,14 @@
 // counts the clean changes; − and + fix the count. A personal best per pair; 60 is mastered.
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { hashParams, hrefFor } from '../app/routes';
+import { goTo, hashParams, hrefFor } from '../app/routes';
 import { useProfile } from '../app/profile-context';
 import type { StrumResult } from '../audio/dsp/chord-tracker';
 import { useInputStatus } from '../audio/useInput';
 import { BackIcon } from '../components/icons';
 import { ChordBox } from '../components/ChordBox';
-import type { ChordName } from '../music/chords';
+import { ChordPicker } from '../components/ChordPicker';
+import { CHORD_PATH, type ChordName } from '../music/chords';
 import { guideFinger } from '../music/guide';
 import { parseSet, setParam } from '../music/sets';
 import { targetFor } from '../music/targets';
@@ -20,7 +21,15 @@ import {
   oneMinuteReducer,
   timeLeft,
 } from '../practice/one-minute';
-import { MASTERED_PER_MINUTE, pairOf, recordOneMinute, todaysPlan } from '../practice/progress';
+import { withChord } from '../practice/path';
+import {
+  MASTERED_PER_MINUTE,
+  emptyProgress,
+  pairOf,
+  recordOneMinute,
+  todaysPlan,
+  unlockedChords,
+} from '../practice/progress';
 import { useProgress } from '../practice/useProgress';
 import { markPracticeActive } from '../practice/usePracticeClock';
 import { inputSampleRate, useStrums } from '../practice/useStrums';
@@ -113,17 +122,35 @@ export function OneMinuteScreen() {
     } else dispatch({ type: 'start', time: now });
   };
 
-  const box = (name: ChordName) => (
+  // The two chords can be changed right here (not while the minute runs). A new pair is a
+  // new link, so the screen starts again with that pair's tries and best.
+  const options = CHORD_PATH.filter(
+    (c) => unlockedChords(progress.doc ?? emptyProgress()).includes(c) || pair.includes(c),
+  );
+  const changePair = (slot: 0 | 1, chord: ChordName) => {
+    goTo(`#/one-minute?pair=${setParam(withChord(pair, slot, chord))}`);
+  };
+  const fingerNote =
+    guide.finger === null
+      ? undefined
+      : guide.kind === 'anchor'
+        ? `Keep finger ${guide.finger} down.`
+        : guide.kind === 'shape'
+          ? `Keep the shape: finger ${guide.finger} leads.`
+          : `Guide finger ${guide.finger}.`;
+  const box = (name: ChordName, slot: 0 | 1) => (
     <div className="minute__chord">
-      <span className="minute__chord-name" data-next={name === next}>
-        {name}
-      </span>
-      <ChordBox
-        chord={name}
-        size="medium"
-        guideFinger={guide.finger}
-        note={guide.finger ? `Guide finger ${guide.finger}.` : undefined}
+      <ChordPicker
+        label={slot === 0 ? 'First chord' : 'Second chord'}
+        value={name}
+        options={options}
+        size="large"
+        highlight={name === next}
+        align={slot === 0 ? 'left' : 'right'}
+        disabled={state.phase === 'running'}
+        onChoose={(c) => changePair(slot, c)}
       />
+      <ChordBox chord={name} size="medium" guideFinger={guide.finger} note={fingerNote} />
     </div>
   );
 
@@ -149,7 +176,7 @@ export function OneMinuteScreen() {
       )}
 
       <main className="minute__main">
-        {box(state.pair[0])}
+        {box(state.pair[0], 0)}
         <div className="minute__centre">
           <div className="minute__ring">
             <svg width="300" height="300" viewBox="0 0 300 300" aria-hidden="true">
@@ -211,7 +238,7 @@ export function OneMinuteScreen() {
           </span>
           {tuningLine && <p className="tuning-hint">{tuningLine}</p>}
         </div>
-        {box(state.pair[1])}
+        {box(state.pair[1], 1)}
       </main>
 
       <footer className="minute__footer">
@@ -228,7 +255,7 @@ export function OneMinuteScreen() {
               : tries.length === 1
                 ? 'Your last try'
                 : `Your last ${tries.length} tries`}{' '}
-            · best {best} · mastered at {MASTERED_PER_MINUTE}
+            at {pair[0]} and {pair[1]} · best {best} · mastered at {MASTERED_PER_MINUTE}
           </span>
           <div
             className="minute__bars"

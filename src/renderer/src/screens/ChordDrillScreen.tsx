@@ -14,7 +14,7 @@ import { ChordLane } from '../components/ChordLane';
 import { BackIcon, CheckIcon } from '../components/icons';
 import { CHORDS, baseFret } from '../music/chords';
 import { guideFinger } from '../music/guide';
-import { parseSet, setParam } from '../music/sets';
+import { parseSet, setLabel, setParam } from '../music/sets';
 import { targetFor } from '../music/targets';
 import { TuningWatch, tuningHint } from '../music/tuning';
 import {
@@ -55,6 +55,13 @@ const SAVE_MAX_WAIT_MS = 10_000;
 
 function chosenSet() {
   return parseSet(hashParams(window.location.hash).get('set'));
+}
+
+/** The Chords page with this drill's chord or pair chosen in its pickers. */
+function changeChordsHref(set: readonly string[]): string {
+  if (set.length === 1) return `#/chords?chord=${setParam(set)}`;
+  if (set.length === 2) return `#/chords?pair=${setParam(set)}`;
+  return hrefFor('chords');
 }
 
 export function ChordDrillScreen() {
@@ -215,6 +222,14 @@ export function ChordDrillScreen() {
           <h1 className="drill__step-label">
             Step {stageIdx + 1} of 4 · {STAGE_NAMES[step.stage]}
           </h1>
+        </span>
+        <span className="drill__what" data-testid="drill-what">
+          <span>
+            Practising <strong>{setLabel(state.set)}</strong>
+          </span>
+          <a href={changeChordsHref(state.set)} className="small-link drill__change">
+            Change chords
+          </a>
         </span>
         <a href={hrefFor('chords')} className="action-button">
           <CheckIcon />

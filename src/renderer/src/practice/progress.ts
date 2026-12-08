@@ -27,7 +27,9 @@ export function normaliseProgress(doc: ChordProgressDoc | null | undefined): Cho
   return {
     schemaVersion: SCHEMA_VERSION,
     chords: doc.chords.filter((c) => isChordName(c.name)),
-    pairs: (doc.pairs ?? []).filter((p) => isChordName(p.a) && isChordName(p.b)),
+    // A "pair" of one chord (D and D) was saved by one-chord drills before the fix; it is
+    // not a change, so it is dropped.
+    pairs: (doc.pairs ?? []).filter((p) => isChordName(p.a) && isChordName(p.b) && p.a !== p.b),
     ...(doc.songs ? { songs: doc.songs } : {}),
     ...(doc.practice ? { practice: doc.practice } : {}),
     ...(doc.chordBests ? { chordBests: doc.chordBests } : {}),
@@ -159,6 +161,7 @@ export function recordSession(
   for (const [key, times] of Object.entries(session.changes)) {
     if (!times.length) continue;
     const [a, b] = key.split('|') as [string, string];
+    if (a === b) continue; // not a change (see drill.ts)
     const mean = times.reduce((s, t) => s + t, 0) / times.length;
     const i = pairs.findIndex((p) => pairKey(p.a, p.b) === key);
     if (i >= 0) {
@@ -180,6 +183,7 @@ export function recordOneMinute(
   count: number,
   now: Date = new Date(),
 ): ChordProgressDoc {
+  if (a === b) return doc; // a change needs two different chords
   const pairs = [...(doc.pairs ?? [])];
   const i = pairs.findIndex((p) => pairKey(p.a, p.b) === pairKey(a, b));
   const old: PairProgress = i >= 0 ? pairs[i]! : { a, b, best: 0, tries: [], changeMs: null };
@@ -218,13 +222,29 @@ export interface TodaysPlan {
   pair: [ChordName, ChordName];
   /** The drill set: the weakest chord, then the pair, then a mix of them. */
   set: ChordName[];
-  /** "E, then A to D" */
+  /** "E, then A to D"; "Practise D" if the set is one chord. */
   title: string;
+  /** Why these chords, one sentence: "A rings clean least often, and D to E is your slowest change." */
+  reason: string;
   song: SongStatus | null;
 }
 
-function unlockedPath(doc: ChordProgressDoc): ChordName[] {
+/** The unlocked chords, in path order (open chords, then power chords). */
+export function unlockedChords(doc: ChordProgressDoc): ChordName[] {
   return [...OPEN_PATH, ...POWER_PATH].filter((n) => isUnlocked(doc, n));
+}
+
+/** "E, then A to D", "A to D", or "Practise D" for one chord. */
+export function planTitle(set: readonly ChordName[], pair: readonly ChordName[]): string {
+  const distinct = [...new Set(pair)];
+  if (distinct.length < 2) return `Practise ${set[0] ?? distinct[0] ?? 'A'}`;
+  const [a, b] = distinct as [ChordName, ChordName];
+  const extra = set.find((c) => c !== a && c !== b);
+  return extra ? `${extra}, then ${a} to ${b}` : `${a} to ${b}`;
+}
+
+function capitalise(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** A song played this recently is not suggested again (unless nothing else is ready). */
@@ -271,7 +291,7 @@ export function songOfTheDay(
 }
 
 export function todaysPlan(doc: ChordProgressDoc, now: Date = new Date()): TodaysPlan {
-  const unlocked = unlockedPath(doc);
+  const unlocked = unlockedChords(doc);
   const learning = unlocked.filter((n) => chordState(doc, n) !== 'mastered');
   const pool = learning.length ? learning : unlocked;
 
@@ -281,18 +301,25 @@ export function todaysPlan(doc: ChordProgressDoc, now: Date = new Date()): Today
     .filter((x) => (x.c?.strums ?? 0) >= 5);
   const fresh = pool.find((n) => !practised(doc, n));
   let weakest: ChordName;
+  let weakestWhy: string | null;
   if (measured.length) {
     measured.sort((x, y) => x.c!.cleanRate - y.c!.cleanRate);
     const worst = measured[0]!;
     weakest = fresh && worst.c!.cleanRate > 0.8 ? fresh : worst.n;
+    weakestWhy =
+      weakest === fresh ? `${weakest} is new to you` : `${weakest} rings clean least often`;
   } else {
     weakest = fresh ?? pool[0] ?? 'A';
+    weakestWhy = fresh ? `${weakest} is new to you` : null;
   }
 
-  // Slowest pair: among the pairs of unlocked, not yet mastered chords, the slowest change
-  // (or the lowest count); else the newest chord with the one before it on the path.
+  // Slowest pair: among the pairs of two different unlocked, not yet mastered chords, the
+  // slowest change (or the lowest count); else the newest chord with the one before it on
+  // the path. Never a chord with itself (the "D to D" plan: one-chord drills used to save
+  // a D|D "pair", and it was always the slowest).
   const candidates = (doc.pairs ?? []).filter(
     (p) =>
+      p.a !== p.b &&
       isChordName(p.a) &&
       isChordName(p.b) &&
       unlocked.includes(p.a) &&
@@ -300,22 +327,37 @@ export function todaysPlan(doc: ChordProgressDoc, now: Date = new Date()): Today
       Math.min(bestOf(doc, p.a), bestOf(doc, p.b)) < MASTERED_PER_MINUTE,
   );
   let pair: [ChordName, ChordName];
+  let pairWhy: string;
   if (candidates.length) {
     candidates.sort((x, y) => (y.changeMs ?? 0) - (x.changeMs ?? 0) || x.best - y.best);
-    pair = [candidates[0]!.a as ChordName, candidates[0]!.b as ChordName];
+    const top = candidates[0]!;
+    pair = [top.a as ChordName, top.b as ChordName];
+    const words = `${pair[0]} to ${pair[1]}`;
+    pairWhy =
+      candidates.length === 1
+        ? `${words} is the change you are learning`
+        : top.changeMs !== null
+          ? `${words} is your slowest change`
+          : `${words} has your lowest count`;
   } else {
     const newest = pool[pool.length - 1] ?? 'D';
     const path = [...OPEN_PATH, ...POWER_PATH];
     const i = path.indexOf(newest);
     pair = i > 0 ? [path[i - 1]!, newest] : ['A', 'D'];
+    pairWhy =
+      i <= 1
+        ? `${pair[0]} to ${pair[1]} is the first change to learn`
+        : `${pair[0]} to ${pair[1]} brings in ${pair[1]}, your newest chord`;
   }
 
   const set = [...new Set<ChordName>([weakest, ...pair])];
-  const title = pair.includes(weakest)
-    ? `${pair[0]} to ${pair[1]}`
-    : `${weakest}, then ${pair[0]} to ${pair[1]}`;
+  const title = planTitle(set, pair);
+  const reason =
+    pair.includes(weakest) || !weakestWhy
+      ? `${capitalise(pairWhy)}.`
+      : `${capitalise(weakestWhy)}, and ${pairWhy}.`;
   const song = songOfTheDay(doc, set, now);
-  return { weakest, pair, set, title, song };
+  return { weakest, pair, set, title, reason, song };
 }
 
 /**

@@ -1,13 +1,14 @@
 import { hrefFor } from '../app/routes';
-import { CHORD_PATH } from '../music/chords';
 import { LESSONS } from '../music/songs';
 import { dayPlan, planIntro } from '../practice/day-plan';
 import { minutesToday } from '../practice/practice-log';
-import { chordState, emptyProgress, masteredChords, todaysPlan } from '../practice/progress';
+import { pathView } from '../practice/path';
+import { emptyProgress, todaysPlan } from '../practice/progress';
 import { useProgress } from '../practice/useProgress';
 import type { InputStatus } from '../audio/status';
 import { useInputStatus } from '../audio/useInput';
 import { PlayIcon } from '../components/icons';
+import { PathLine } from '../components/PathLine';
 import { TopNav } from '../components/TopNav';
 
 /** The "Amp or mic" tile's line. */
@@ -24,16 +25,18 @@ export function HomeScreen() {
   const progress = doc ?? emptyProgress();
   // Today's plan from the player's progress (the weakest chord, the slowest pair, a song),
   // fitted into about 15 minutes (M5).
-  const plan = dayPlan(todaysPlan(progress));
+  const today = todaysPlan(progress);
+  const plan = dayPlan(today);
+  const path = pathView(progress);
   const steps = plan.steps;
   const intro = planIntro(doc ? minutesToday(doc, new Date()) : 0);
-  const mastered = masteredChords(progress).size;
-  const nextUp = CHORD_PATH.find((c) => chordState(progress, c) !== 'mastered');
   const tiles = [
     {
       to: 'chords',
       title: 'Chords',
-      detail: `${mastered} mastered${nextUp ? ` · ${nextUp} is next` : ''}`,
+      detail: path.next
+        ? `Choose what to practise · ${path.next.chord} opens next`
+        : 'Choose what to practise',
     },
     { to: 'import', title: 'Songs', detail: `${LESSONS.length} lessons · add a Guitar Pro file` },
     { to: 'setup', title: 'Amp or mic', detail: inputDetail(status) },
@@ -47,6 +50,8 @@ export function HomeScreen() {
           <h1>Welcome back</h1>
           <p data-testid="plan-intro">{intro}</p>
         </div>
+
+        <PathLine view={path} />
 
         <section className="plan" aria-label="Today's practice">
           <ol className="plan__steps">
@@ -62,6 +67,9 @@ export function HomeScreen() {
               </li>
             ))}
           </ol>
+          <p className="plan__later" data-testid="plan-reason">
+            Why these chords: {today.reason}
+          </p>
           {plan.later && <p className="plan__later">{plan.later}</p>}
           <a href={steps[0]!.href} className="start-button">
             <PlayIcon />

@@ -41,9 +41,12 @@ export function createIpcHandlers(
   pickSongFile: PickSongFile = () => Promise.resolve(null),
   /** The backup save/open dialogs (M5); ipc.ts passes Electron's dialog. */
   backupDialogs: BackupDialogs = NO_BACKUP_DIALOGS,
+  /** The SoundFont's bytes (M6, sound-font.ts); ipc.ts reads GeneralUser GS. */
+  soundFont: () => Promise<Uint8Array | null> = () => Promise.resolve(null),
 ): Record<string, Handler> {
   const table: Record<string, (...args: unknown[]) => unknown> = {
     [IPC.appVersion]: () => appVersion(),
+    [IPC.audioSoundFont]: () => soundFont(),
 
     [IPC.storeReadGlobal]: (key) => store.readGlobal(checked(key, isGlobalDocKey, 'document key')),
     // The store checks the document's shape before writing.

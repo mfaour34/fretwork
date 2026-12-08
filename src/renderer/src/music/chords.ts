@@ -2,6 +2,12 @@
 // tip text for each fault. The shapes, fingers and most tip texts come from the design's
 // chord data (design/ChordDrill.dc.html, renderVals), reworded to name strings by
 // thickness. Dm is not in the design; its texts follow the same pattern.
+//
+// Fingers follow JustinGuitar's Beginner Course, the course the players follow, checked
+// against Guitar World and Fender (December 2026; see VERIFIED_FINGERINGS in chords.test.ts).
+// The one change from the design: A is 2-1-3 (2nd finger on the 3rd thickest string, 1st
+// finger on the 3rd thinnest, 3rd finger on the 2nd thinnest), not 1-2-3. Justin teaches
+// it so the 1st finger stays put for A↔D and slides along the same string for A↔E.
 
 import type { ChordShape, StringIndex } from '../../../shared/model';
 import { OPEN_MIDI, fingerName, stringName } from './strings';
@@ -90,7 +96,8 @@ const DATA: Record<ChordName, ChordData> = {
     root: 9,
     third: 1,
     frets: [x, 0, 2, 2, 2, 0],
-    fingers: [x, 0, 1, 2, 3, 0],
+    // 2-1-3 (JustinGuitar); many other charts use 1-2-3.
+    fingers: [x, 0, 2, 1, 3, 0],
     usualMiss: 5,
     missText: {
       5: `Your 3rd finger may be touching ${stringName(5)}. Lift it slightly.`,

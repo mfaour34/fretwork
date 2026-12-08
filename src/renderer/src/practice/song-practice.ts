@@ -249,7 +249,7 @@ export type WaitAction =
   | { type: 'restart' }
   | { type: 'loop'; on: boolean };
 
-function emptyResults(steps: SongStep[]): StepResult[] {
+export function emptyResults(steps: SongStep[]): StepResult[] {
   return steps.map((s) => ({ outcome: s.kind === 'auto' ? 'auto' : 'pending', tries: 0 }));
 }
 

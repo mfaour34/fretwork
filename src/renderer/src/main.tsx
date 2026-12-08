@@ -8,6 +8,7 @@ import '@fontsource/space-grotesk/700.css';
 import './styles/tokens.css';
 import './styles/app.css';
 import './styles/practice.css';
+import './styles/chords.css';
 import './styles/songs.css';
 import './styles/progress.css';
 

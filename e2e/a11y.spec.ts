@@ -104,7 +104,7 @@ async function tabThrough(page: Page, max = 60): Promise<Stop[]> {
 
 const SCREENS: [string, RegExp | string][] = [
   ['#/', 'Welcome back'],
-  ['#/chords', /to/],
+  ['#/chords', 'Choose what to practise'],
   ['#/chord-drill?set=A,D', 'Step 1 of 4 · String check'],
   ['#/one-minute?pair=A,D', 'One-minute changes · A and D'],
   ['#/import', 'Songs'],
@@ -169,9 +169,43 @@ test('keyboard: arrows in radio groups, Space on links, Escape closes menus', as
   await expect(pick).toBeFocused();
   await expect(pick).toHaveAttribute('aria-expanded', 'false');
 
+  // The chord path is a radio group: arrows move the chord shown below it.
+  const path = page.getByRole('radiogroup', { name: 'Chords on your path' });
+  await path.getByRole('radio', { name: /^A,/ }).click();
+  await expect(path.getByRole('radio', { name: /^A,/ })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(path.getByRole('radio', { name: /^D,/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(path.getByRole('radio', { name: /^D,/ })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Practise D' })).toBeVisible();
+
+  // Escape closes a chord picker ("Practise a change: between [A] and [D]") and puts focus back.
+  const first = page.getByRole('button', { name: /^First chord: / });
+  await first.focus();
+  await page.keyboard.press('Enter');
+  const choices = page.getByRole('group', { name: 'Choose the first chord' });
+  await expect(choices).toBeVisible();
+  await expect(choices.getByRole('button', { pressed: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(choices).toHaveCount(0);
+  await expect(first).toBeFocused();
+
   // Escape closes Play's Sound menu too.
   await page.evaluate(() => (window.location.hash = '#/play?lesson=ode-to-joy'));
   await expect(page.getByTestId('play-title')).toContainText('Ode to Joy', { timeout: 20_000 });
+  // The practice modes, Listen first, follow the arrow keys too.
+  const modes = page.getByRole('radiogroup', { name: 'Practice mode' });
+  await modes.getByRole('radio', { name: 'Wait for me' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(modes.getByRole('radio', { name: 'Listen' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(modes.getByRole('radio', { name: 'Listen' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(modes.getByRole('radio', { name: 'Wait for me' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
   const sound = page.getByRole('button', { name: 'Sound', exact: true });
   await sound.focus();
   await page.keyboard.press('Enter');

@@ -81,7 +81,8 @@ test('opens Home, goes to Chords and switches player', async () => {
   // Chords
   const nav = page.getByRole('navigation', { name: 'Main' });
   await nav.getByRole('link', { name: 'Chords' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A to D');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Choose what to practise');
+  await expect(page.getByRole('heading', { name: 'A to D' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Chords' })).toHaveAttribute('aria-current', 'page');
 
   // Switch to Player 2; it is saved in the store.
@@ -205,15 +206,19 @@ test('a saved amp that is not plugged in turns the pill into a warning', async (
   await app.close();
 });
 
-test('the Chords page: today’s drill, the path, sets, picks and songs', async () => {
+test('the Chords page: the path, one chord, a change, sets, picks and songs', async () => {
   // A player who has A to D at 60 a minute: both mastered, E unlocked, A-D-E songs open.
+  // An old one-chord drill left a D|D "pair": it must not show up as "D to D".
   await mkdir(join(userData, 'profiles', 'p1', 'progress'), { recursive: true });
   await writeFile(
     join(userData, 'profiles', 'p1', 'progress', 'chords.json'),
     JSON.stringify({
       schemaVersion: 1,
       chords: [],
-      pairs: [{ a: 'A', b: 'D', best: 60, tries: [41, 60], changeMs: 900 }],
+      pairs: [
+        { a: 'A', b: 'D', best: 60, tries: [41, 60], changeMs: 900 },
+        { a: 'D', b: 'D', best: 0, tries: [], changeMs: 4000 },
+      ],
     }),
   );
   const app = await launch(userData);
@@ -222,18 +227,66 @@ test('the Chords page: today’s drill, the path, sets, picks and songs', async 
   await page.evaluate(() => (window.location.hash = '#/chords'));
 
   await expect(page).toHaveTitle('Chords · Fretwork');
-  await expect(page.getByText("Today's chords · 8 min")).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Choose what to practise');
+  await expect(page.getByText('Suggested for today · 8 min')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'D to E' })).toBeVisible();
+  await expect(page.getByText(/D to D/)).toHaveCount(0);
+
+  // The path: Stage 1 is here, A and D mastered, E new, Em locked with its reason.
   const path = page.getByTestId('chord-path');
+  await expect(path.locator('.stage[data-here="true"]')).toContainText('Stage 1');
+  await expect(path.locator('.stage[data-here="true"]')).toContainText('You are here');
   await expect(
-    path.getByRole('link', { name: 'A, mastered. Best 60 changes a minute' }),
+    path.getByRole('radio', { name: 'A, mastered. Best 60 changes a minute' }),
   ).toBeVisible();
-  await expect(path.getByRole('link', { name: /^E, new/ })).toBeVisible();
+  await expect(path.getByRole('radio', { name: /^E, new/ })).toBeVisible();
   await expect(
-    path.getByRole('img', { name: /^Em, locked\. Unlocks when E reaches 30/ }),
+    path.getByRole('radio', {
+      name: /^Em, locked\. Opens at 30 clean changes a minute between D and E/,
+    }),
   ).toBeVisible();
-  await expect(page.getByRole('img', { name: /^F5, locked/ })).toBeVisible();
+  await expect(path.getByRole('radio', { name: /^F5, locked/ })).toBeVisible();
+  await expect(page.getByTestId('path-next')).toContainText('Next to open: Em.');
+
+  // Practise one chord: tap E on the path, see it, practise it.
+  const one = page.getByTestId('one-chord');
+  await path.getByRole('radio', { name: /^E, new/ }).click();
+  await expect(one.getByTestId('chord-box')).toHaveAttribute(
+    'aria-label',
+    /^E major chord diagram/,
+  );
+  await expect(one.getByRole('link', { name: 'Practise E' })).toHaveAttribute(
+    'href',
+    '#/chord-drill?set=E',
+  );
+  // A locked chord says what opens it, and offers that change instead.
+  await path.getByRole('radio', { name: /^Em, locked/ }).click();
+  await expect(one).toContainText('Locked: it opens at 30 clean changes a minute between D and E.');
+  await expect(one.getByRole('link', { name: 'Time D and E' })).toBeVisible();
+
+  // Practise a change: today's pair, then change the first chord to A.
+  const change = page.getByTestId('pair-picker');
+  await expect(change.getByRole('button', { name: 'First chord: D. Change' })).toBeVisible();
+  await expect(change.getByRole('button', { name: 'Second chord: E. Change' })).toBeVisible();
+  await change.getByRole('button', { name: 'First chord: D. Change' }).click();
+  const menu = change.getByRole('group', { name: 'Choose the first chord' });
+  await expect(menu.getByRole('button')).toHaveText(['A', 'D', 'E']);
+  await menu.getByRole('button', { name: 'A', exact: true }).click();
+  await expect(change.getByRole('button', { name: 'First chord: A. Change' })).toBeFocused();
+  await expect(change.getByRole('link', { name: 'Start the drill' })).toHaveAttribute(
+    'href',
+    '#/chord-drill?set=A,E',
+  );
+  await expect(change.getByRole('link', { name: 'One-minute changes' })).toHaveAttribute(
+    'href',
+    '#/one-minute?pair=A,E',
+  );
+  // Choosing the other slot's chord swaps them; so does the swap button.
+  await change.getByRole('button', { name: 'Swap the two chords' }).click();
+  await expect(change.getByRole('button', { name: 'First chord: E. Change' })).toBeVisible();
+
   for (const set of ['A, D, E', 'Am, C, G', 'G, D, Em, C', 'F5, Bb5, Ab5, Db5']) {
-    await expect(page.getByRole('link', { name: new RegExp(`^${set}`) })).toBeVisible();
+    await expect(page.getByRole('link', { name: `Practise ${set}`, exact: true })).toBeVisible();
   }
 
   // Pick my own chords: up to four.
@@ -253,10 +306,18 @@ test('the Chords page: today’s drill, the path, sets, picks and songs', async 
   await expect(songs.locator('.song-row', { hasText: 'Louie Louie' })).toContainText('Needs Em');
   await expect(songs.locator('.song-row', { hasText: 'Ode to Joy' })).toContainText('Needs C, G');
 
-  // Home's plan uses the same data.
+  // Home's plan uses the same data, says why, and shows the path.
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' }).click();
-  await expect(page.getByText('Chords: D to E')).toBeVisible();
-  await expect(page.locator('a.tile', { hasText: '2 mastered · E is next' })).toBeVisible();
+  await expect(page.getByTestId('plan-step-drill')).toContainText('Chords: D to E');
+  await expect(page.getByTestId('plan-reason')).toContainText('D to E');
+  await expect(page.getByTestId('path-line')).toContainText(
+    'Stage 1 of 4 · 2 of 3 chords mastered',
+  );
+  await expect(page.locator('a.tile', { hasText: 'Em opens next' })).toBeVisible();
+  await expect(page.getByTestId('plan-step-one-minute')).toHaveAttribute(
+    'href',
+    '#/one-minute?pair=D,E',
+  );
 
   expect(errors).toEqual([]);
   await app.close();
@@ -279,6 +340,12 @@ test('the chord drill and one-minute changes render without audio', async () => 
     /^A major chord diagram/,
   );
   await expect(page.getByTestId('feedback')).toContainText('Pick each string of A');
+  // Which chords, and a way back to the pickers.
+  await expect(page.getByTestId('drill-what')).toContainText('Practising A, D, E');
+  await expect(page.getByRole('link', { name: 'Change chords' })).toHaveAttribute(
+    'href',
+    '#/chords',
+  );
   await expect(page.getByRole('radio', { name: '50%' })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('radio', { name: '100%' }).click();
   await expect(page.getByRole('radio', { name: '100%' })).toHaveAttribute('aria-checked', 'true');
@@ -288,7 +355,7 @@ test('the chord drill and one-minute changes render without audio', async () => 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Step 2 of 4 · Hold');
   for (let k = 0; k < 5; k++) await page.getByRole('button', { name: /^Skip to/ }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Step 3 of 4 · Changes');
-  await expect(page.getByText(/Guide finger: your 3rd finger slides/).first()).toBeVisible();
+  await expect(page.getByText(/Anchor finger: keep your 1st finger/).first()).toBeVisible();
 
   // Power chords start at fret 4.
   await page.evaluate(() => (window.location.hash = '#/chords'));
@@ -303,9 +370,17 @@ test('the chord drill and one-minute changes render without audio', async () => 
   await expect(page.getByTestId('minute-count')).toContainText('1clean changes');
   await expect(
     page.getByText(
-      "Guide finger: your 3rd finger slides along the 2nd thinnest string (B), fret 2 to fret 3. Don't lift it.",
+      "Anchor finger: keep your 1st finger on the 3rd thinnest string (G), fret 2. Don't lift it.",
     ),
   ).toBeVisible();
+  // The chords change right there: choosing A for the second swaps them.
+  await page.getByRole('button', { name: 'Second chord: D. Change' }).click();
+  await page
+    .getByRole('group', { name: 'Choose the second chord' })
+    .getByRole('button', { name: 'A', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('One-minute changes · D and A');
+  await expect(page.getByText(/^No tries yet at D and A/)).toBeVisible();
 
   // The hidden test-takes screen (Ctrl+Shift+R), with no input open.
   await page.keyboard.press('Control+Shift+R');

@@ -392,9 +392,16 @@ test('home, chords, progress and songs', async () => {
 
   await go(page, '#/chords');
   await expect(page.getByTestId('chord-path')).toBeVisible();
-  // The path, the ready-made sets and the songs you can play now.
-  await scrollTo(page, '[data-testid="chord-path"]', 74);
+  // The top: today's suggestion and the path ("You are here").
+  await expect(page.locator('.stage[data-here="true"]')).toContainText('Stage 2');
   await shot(page, 'chords');
+  // The pickers: a chord tapped on the path, and the change picker open.
+  await page.getByRole('radio', { name: /^Am,/ }).click();
+  await page.getByRole('button', { name: /^Second chord: / }).click();
+  await expect(page.getByRole('group', { name: 'Choose the second chord' })).toBeVisible();
+  await scrollTo(page, '.path__next', 110);
+  await shot(page, 'chords-pick');
+  await page.keyboard.press('Escape');
 
   await go(page, '#/results');
   await expect(page.getByTestId('minutes-chart').locator('rect.chart__bar')).toHaveCount(10);
@@ -579,6 +586,30 @@ test('play the Ode to Joy melody', async () => {
   });
   await page.waitForTimeout(1500);
   await shot(page, 'play-melody');
+  expect(errors).toEqual([]);
+  await app.close();
+});
+
+test('listen to a song first', async () => {
+  test.setTimeout(120_000);
+  const quiet = await strumsWav('quiet-listen', 90, []);
+  const { app, page } = await launch(quiet);
+  const errors = watchErrors(page);
+  await go(page, '#/play?lesson=amazing-grace');
+  await expect(page.getByTestId('play-title')).toContainText('Amazing Grace');
+  const select = page.getByTestId('section-select');
+  const verse = await select.locator('option', { hasText: /^Verse/ }).getAttribute('value');
+  await select.selectOption(verse!);
+  await expect(page.getByTestId('play-title')).toContainText('Verse');
+  await page.getByTestId('mode-listen').click();
+  await expect(page.getByTestId('mode-listen')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('Loading the guitar…')).toHaveCount(0, { timeout: 30_000 });
+  await page.getByTestId('play-toggle').click();
+  await expect(page.getByTestId('listen-bar')).toHaveText(/^Bar [3-9] of \d+$/, {
+    timeout: 60_000,
+  });
+  await shot(page, 'listen');
+  await page.getByTestId('play-toggle').click();
   expect(errors).toEqual([]);
   await app.close();
 });

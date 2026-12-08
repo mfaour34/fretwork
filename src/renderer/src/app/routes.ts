@@ -76,3 +76,8 @@ export function hashParams(hash: string): URLSearchParams {
   const q = hash.indexOf('?');
   return new URLSearchParams(q < 0 ? '' : hash.slice(q + 1));
 }
+
+/** Goes to a screen link ("#/one-minute?pair=A,E"); a new link starts the screen afresh. */
+export function goTo(href: string): void {
+  window.location.hash = href;
+}

@@ -143,6 +143,41 @@ test('a bundled lesson opens on the Play screen with its sections', async () => 
   await app.close();
 });
 
+test('Listen plays a lesson: the bars move on, then "Now you try"', async () => {
+  // No input set up: Listen needs none (nothing is judged). The guitar is alphaTab's synth.
+  test.setTimeout(120_000);
+  const app = await launch();
+  const page = await app.firstWindow();
+  const errors = watchErrors(page);
+  await page.evaluate(() => (window.location.hash = '#/play?lesson=ode-to-joy&from=0&to=1'));
+  await expect(page.getByTestId('play-title')).toContainText('Ode to Joy');
+  const listen = page.getByTestId('mode-listen');
+  await listen.click();
+  await expect(listen).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('Loading the guitar…')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText('could not load')).toHaveCount(0);
+  await expect(page.getByTestId('listen-bar')).toHaveText('Bar 1 of 2');
+  // Listening needs no input, so the "can't hear your guitar" line stays away.
+  await expect(page.getByText("The app can't hear your guitar yet.")).toHaveCount(0);
+
+  await page.getByTestId('play-toggle').click();
+  const strip = page.getByTestId('bar-strip');
+  await expect(page.getByTestId('listen-bar')).toHaveText('Bar 2 of 2', { timeout: 30_000 });
+  await expect(strip.locator('.bar-tile[data-pos="past"]')).not.toHaveCount(0);
+  await expect(page.getByTestId('listen-try')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('feedback')).toContainText('That’s how it sounds');
+
+  // "Now you try" switches to Wait for me on the same bars.
+  await page.getByTestId('listen-try').click();
+  await expect(page.getByRole('radio', { name: 'Wait for me' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(page.getByTestId('heard-count')).toBeVisible();
+  expect(errors).toEqual([]);
+  await app.close();
+});
+
 test('a file that is not a Guitar Pro song gives one plain sentence', async () => {
   const bad = join(userData, 'not-a-song.gp5');
   await writeFile(bad, 'this is not a guitar pro file');

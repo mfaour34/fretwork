@@ -33,6 +33,7 @@ export const IPC = {
   songsDelete: 'songs:delete',
   backupExport: 'backup:export',
   backupImport: 'backup:import',
+  audioSoundFont: 'audio:sound-font',
 } as const;
 
 export interface FretworkApi {
@@ -92,5 +93,13 @@ export interface FretworkApi {
   backup: {
     export(profileId: ProfileId): Promise<BackupExportResult>;
     import(profileId: ProfileId): Promise<BackupImportResult>;
+  };
+  /**
+   * Audio resources (M6): the SoundFont for alphaTab's synths (GeneralUser GS, read by the
+   * main process: too big for the page's bundle). null if it can't be read; the renderer
+   * then uses the small bundled one.
+   */
+  audio: {
+    soundFont(): Promise<Uint8Array | null>;
   };
 }

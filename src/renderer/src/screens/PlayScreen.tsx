@@ -4,8 +4,10 @@
 // - The big chord box ("Hold Am") with finger numbers and the string to pick highlighted and
 //   named by thickness, or one note on its own as a finger position; the pick-order chips;
 //   the next chord.
-// - Wait for me (the song waits until it hears the note or chord; "Skip this bit" always
-//   moves on) and Play along (on the capture clock with the backing band, clicks and count-in).
+// - Listen (a guitar plays the part through alphaTab's synth while the picture follows; no
+//   input, nothing judged), Wait for me (the song waits until it hears the note or chord;
+//   "Skip this bit" always moves on) and Play along (on the capture clock with the backing
+//   band, clicks and count-in). The modes' state machine is practice/song-screen.ts.
 // - Section loop, speed, the Sound menu, one feedback sentence, the mic-mode banner.
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -30,22 +32,26 @@ import {
   type Mode,
   type SongStep,
   type StepResult,
-  type WaitState,
   alongPassOver,
-  alongReducer,
   alongWindows,
   cueFor,
   fullRange,
-  initialAlong,
-  initialWait,
   scored,
   songMsAt,
   stepFrame,
   stepsOf,
-  waitReducer,
-  type AlongAction,
-  type WaitAction,
 } from '../practice/song-practice';
+import { listenFeedback, listenNotes, listenProgram, rangeEndMs } from '../practice/song-listen';
+import {
+  type PlayMode,
+  initialScreen,
+  inputAction,
+  pictureStep,
+  screenReducer,
+  sessionMode,
+  shownResults,
+} from '../practice/song-screen';
+import type { ListenPlayer } from '../audio/listen';
 import type { SongSession } from '../practice/song-results';
 import {
   NO_SONG_SAVE,
@@ -123,19 +129,6 @@ export function PlayScreen() {
 
 // ---------------------------------------------------------------- the practice
 
-type State = WaitState | AlongState;
-type Action =
-  | ({ mode: 'wait' } & { a: WaitAction })
-  | ({ mode: 'along' } & { a: AlongAction })
-  | { mode: 'reset'; state: State };
-
-function reducer(state: State, action: Action): State {
-  if (action.mode === 'reset') return action.state;
-  if (action.mode === 'wait' && state.mode === 'wait') return waitReducer(state, action.a);
-  if (action.mode === 'along' && state.mode === 'along') return alongReducer(state, action.a);
-  return state;
-}
-
 interface Section {
   name: string;
   range: BarRange;
@@ -163,14 +156,26 @@ function rangeLabel(song: ConvertedSong, r: BarRange, sections: Section[]): stri
   return s ? s.name : `Bars ${r.from + 1}-${r.to + 1}`;
 }
 
-const EMPTY_ALONG_TIMING: AlongTiming = {
-  sampleRate: 48000,
-  startFrame: 0,
-  fromMs: 0,
-  speed: 1,
-  latencyMs: 0,
-  windowMs: 80,
-};
+/** A speaker, for the Listen button. */
+function ListenIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 9v6h4l5 4V5L8 9z" />
+      <path d="M16.5 8.5a5 5 0 010 7" />
+      <path d="M19 6a8.5 8.5 0 010 12" />
+    </svg>
+  );
+}
 
 function SongPractice({
   score,
@@ -189,7 +194,7 @@ function SongPractice({
     const r = opts.range;
     return r && r.from <= full.to ? { from: r.from, to: Math.min(r.to, full.to) } : full;
   });
-  const [mode, setMode] = useState<Mode>(opts.mode ?? 'wait');
+  const [mode, setMode] = useState<PlayMode>(opts.mode ?? 'wait');
   const [speed, setSpeed] = useState(opts.speed ?? 0.7);
   const [loop, setLoop] = useState(opts.loop ?? false);
   const [playing, setPlaying] = useState(false);
@@ -218,11 +223,15 @@ function SongPractice({
     const barChords = song.bars.map((b) => b.chordName);
     return (step: SongStep) => songChordCandidates(step, all, barChords);
   }, [song]);
-  const [state, dispatch] = useReducer(reducer, null, () =>
-    (opts.mode ?? 'wait') === 'wait'
-      ? initialWait(stepsOf(song, opts.range ?? fullRange(song)), opts.loop ?? false)
-      : initialAlong(stepsOf(song, opts.range ?? fullRange(song)), EMPTY_ALONG_TIMING),
-  );
+  const [state, dispatch] = useReducer(screenReducer, null, () => {
+    const r = opts.range ?? fullRange(song);
+    return initialScreen(
+      opts.mode ?? 'wait',
+      stepsOf(song, r),
+      opts.loop ?? false,
+      rangeEndMs(song, r),
+    );
+  });
   // Every pass of this screen, across mode and range changes (for Results).
   const history = useRef<{ steps: SongStep[]; passes: StepResult[][]; mode: Mode }[]>([]);
   const latest = useRef(state);
@@ -233,21 +242,16 @@ function SongPractice({
   const archive = useCallback(() => {
     const s = latest.current;
     const passes = [...s.passes, s.results];
-    if (somethingPlayed(passes)) history.current.push({ steps: s.steps, passes, mode: s.mode });
+    if (somethingPlayed(passes))
+      history.current.push({ steps: s.steps, passes, mode: sessionMode(s.mode) });
   }, []);
 
   // New bars or a new mode: start afresh (keeping what was played for Results).
   const reset = useCallback(
-    (nextMode: Mode, nextSteps: SongStep[], nextLoop: boolean) => {
+    (nextMode: PlayMode, nextSteps: SongStep[], nextLoop: boolean, endMs: number) => {
       archive();
       setPlaying(false);
-      dispatch({
-        mode: 'reset',
-        state:
-          nextMode === 'wait'
-            ? initialWait(nextSteps, nextLoop)
-            : initialAlong(nextSteps, EMPTY_ALONG_TIMING),
-      });
+      dispatch({ mode: 'reset', state: initialScreen(nextMode, nextSteps, nextLoop, endMs) });
     },
     [archive],
   );
@@ -256,10 +260,10 @@ function SongPractice({
   useEffect(() => {
     const off = inputManager.listen((events) => {
       for (const e of events) {
-        if (e.type === 'note')
-          dispatch({ mode: latest.current.mode, a: { type: 'note', note: e.note } } as Action);
-        else if (e.type === 'strum')
-          dispatch({ mode: latest.current.mode, a: { type: 'strum', strum: e.strum } } as Action);
+        if (e.type !== 'note' && e.type !== 'strum') continue;
+        // Listen ignores the input: nothing the player does is judged there.
+        const action = inputAction(latest.current.mode, e);
+        if (action) dispatch(action);
       }
     });
     return () => {
@@ -301,7 +305,7 @@ function SongPractice({
   );
 
   useEffect(() => {
-    if (mode !== 'along' || !hasOtherParts || backing.current) return;
+    if (mode === 'wait' || !hasOtherParts || backing.current) return;
     let live = true;
     setBackingNote('Loading the backing band…');
     void import('../audio/backing')
@@ -332,23 +336,129 @@ function SongPractice({
     backing.current?.setVolume(shownVolume / 100);
   }, [shownVolume, backingReady]);
 
+  // ---------------------------------------------------------------- listen
+  // The guitar playing the part: the practised bars at the chosen level.
+  const listen = useRef<ListenPlayer | null>(null);
+  const [listenReady, setListenReady] = useState(false);
+  const [listenNote, setListenNote] = useState<string | null>(null);
+  const listenPart = useMemo(
+    () => ({
+      notes: listenNotes(steps, song.difficulty, rangeEndMs(song, range)),
+      program: listenProgram(score.tracks[song.trackIndex]?.playbackInfo.program, song.chords),
+    }),
+    [steps, song, range, score],
+  );
+  const listenPartRef = useRef(listenPart);
+
+  useEffect(() => {
+    if (mode !== 'listen' || listen.current) return;
+    let live = true;
+    setListenNote('Loading the guitar…');
+    const { notes, program } = listenPartRef.current;
+    void import('../audio/listen')
+      .then(({ ListenPlayer }) => ListenPlayer.create(notes, program))
+      .then(
+        (p) => {
+          if (!live) {
+            p.destroy();
+            return;
+          }
+          listen.current = p;
+          setListenReady(true);
+          setListenNote(null);
+        },
+        (e: unknown) => {
+          console.warn('[play] listen', e);
+          if (live) setListenNote('The guitar sound could not load, sorry.');
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [mode]);
+
+  // Other bars: the guitar gets their notes.
+  useEffect(() => {
+    if (listenPartRef.current === listenPart) return;
+    listenPartRef.current = listenPart;
+    listen.current?.load(listenPart.notes, listenPart.program);
+  }, [listenPart]);
+
   useEffect(
     () => () => {
       clicks.current.stop();
       backing.current?.destroy();
       backing.current = null;
+      listen.current?.destroy();
+      listen.current = null;
     },
     [],
   );
 
-  const stopAlong = useCallback(() => {
+  /** Stops the clicks, the backing and the guitar (`ring`: the guitar's last notes ring out). */
+  const stopAlong = useCallback((ring = false) => {
     clicks.current.stop();
     backing.current?.stop();
+    if (!ring) listen.current?.stop();
     inputManager.setNoteTargets(null);
     inputManager.setChordTarget(null);
     setCountingIn(false);
     setPosMs(null);
   }, []);
+
+  /** Starts the guitar on the practised bars, with the backing and clicks (after the count-in). */
+  const startListen = useCallback(() => {
+    const player = listen.current;
+    const first = song.bars[range.from];
+    if (!player || !first) return;
+    const sr = inputSampleRate();
+    const beatS = ((60 / Math.max(1, first.tempoBpm)) * (4 / (first.den || 4))) / speed;
+    const countBeats = countIn ? Math.max(2, Math.min(6, first.num)) : 0;
+    const start = clockNow() + 0.4 + countBeats * beatS;
+    const timing: AlongTiming = {
+      sampleRate: sr,
+      startFrame: Math.round(start * sr),
+      fromMs: first.startMs,
+      speed,
+      latencyMs: 0,
+      windowMs: 0,
+    };
+    dispatch({ mode: 'listen', a: { type: 'start', timing } });
+    const bars = song.bars.slice(range.from, range.to + 1);
+    void clicks.current.play(songClicks(bars, start, speed, countBeats, metronomeOn));
+    backing.current?.start(first.startMs, speed, start);
+    player.start(first.startMs, speed, start);
+    setCountingIn(countBeats > 0);
+  }, [song, range, speed, countIn, metronomeOn]);
+
+  // The listen clock: where the song is, the step sounding, the end of the bars.
+  const listenEnded = useRef(-1);
+  useEffect(() => {
+    if (!playing || mode !== 'listen') return;
+    const timer = window.setInterval(() => {
+      const s = latest.current;
+      if (s.mode !== 'listen' || !s.timing) return;
+      const t = s.timing;
+      const frame = clockNow() * t.sampleRate;
+      setCountingIn(frame < t.startFrame);
+      setPosMs(frame < t.startFrame ? null : songMsAt(frame, t));
+      dispatch({ mode: 'listen', a: { type: 'tick', frame } });
+      if (
+        frame >= t.startFrame &&
+        songMsAt(frame, t) >= s.endMs &&
+        listenEnded.current !== t.startFrame
+      ) {
+        listenEnded.current = t.startFrame;
+        if (loop) startListen();
+        else {
+          setPlaying(false);
+          stopAlong(true);
+          dispatch({ mode: 'listen', a: { type: 'stop' } });
+        }
+      }
+    }, 40);
+    return () => window.clearInterval(timer);
+  }, [playing, mode, loop, startListen, stopAlong]);
 
   /** Starts the practised bars on the capture clock (after the count-in). */
   const startAlong = useCallback(() => {
@@ -428,21 +538,22 @@ function SongPractice({
   const togglePlay = () => {
     if (playing) {
       setPlaying(false);
-      if (mode === 'along') stopAlong();
+      if (mode !== 'wait') stopAlong();
+      if (mode === 'listen') dispatch({ mode: 'listen', a: { type: 'stop' } });
       return;
     }
     if (state.mode === 'wait' && state.done) dispatch({ mode: 'wait', a: { type: 'restart' } });
+    if (mode === 'listen') {
+      if (!listen.current) return;
+      startListen();
+    }
     setPlaying(true);
     if (mode === 'along') startAlong();
   };
 
   const restart = () => {
-    if (mode === 'along') {
-      stopAlong();
-      reset('along', steps, loop);
-    } else {
-      reset('wait', steps, loop);
-    }
+    if (mode !== 'wait') stopAlong();
+    reset(mode, steps, loop, rangeEndMs(song, range));
   };
 
   // ---------------------------------------------------------------- results
@@ -451,7 +562,7 @@ function SongPractice({
     const s = latest.current;
     const current = [...s.passes, s.results];
     const all = somethingPlayed(current)
-      ? [...history.current, { steps: s.steps, passes: current, mode: s.mode }]
+      ? [...history.current, { steps: s.steps, passes: current, mode: sessionMode(s.mode) }]
       : history.current;
     // The latest mode and bars played, with all their passes.
     const lastRun = all[all.length - 1];
@@ -470,7 +581,7 @@ function SongPractice({
         rangeLabel(song, range, sections) === 'Whole song'
           ? undefined
           : rangeLabel(song, range, sections),
-      mode: lastRun?.mode ?? s.mode,
+      mode: lastRun?.mode ?? sessionMode(s.mode),
       speed,
       range,
       trackIndex: song.trackIndex,
@@ -547,16 +658,16 @@ function SongPractice({
   }, []);
 
   // ---------------------------------------------------------------- the view
-  const changeMode = (m: Mode) => {
+  const changeMode = (m: PlayMode) => {
     if (m === mode) return;
     stopAlong();
     setMode(m);
-    reset(m, steps, loop);
+    reset(m, steps, loop, rangeEndMs(song, range));
   };
   const changeRange = (r: BarRange) => {
     stopAlong();
     setRange(r);
-    reset(mode, stepsOf(song, r), loop);
+    reset(mode, stepsOf(song, r), loop, rangeEndMs(song, r));
   };
   const changeLoop = (on: boolean) => {
     setLoop(on);
@@ -564,30 +675,32 @@ function SongPractice({
   };
 
   // The step the picture is about.
-  let at: number;
-  if (state.mode === 'wait') at = Math.min(state.at, Math.max(0, state.steps.length - 1));
-  else {
-    const ms = posMs ?? state.steps[0]?.event.timeMs ?? 0;
-    let i = state.steps.findIndex(
-      (s, k) => s.event.timeMs + 40 >= ms && state.results[k]!.outcome === 'pending',
-    );
-    if (i < 0) i = state.steps.findIndex((s) => s.event.timeMs + 40 >= ms);
-    at = i < 0 ? Math.max(0, state.steps.length - 1) : i;
-  }
+  const at = pictureStep(state, posMs);
   const step = state.steps[at];
   const view = stepView(song, step);
-  const chips = chipsFor(state.steps, state.results, state.mode === 'wait' && state.done ? -1 : at);
+  // In Listen these only show how far the guitar has got: nothing is judged.
+  const shown = shownResults(state);
+  const listening = state.mode === 'listen';
+  const listenOver = state.mode === 'listen' && state.over && !playing;
+  const chips = chipsFor(
+    state.steps,
+    shown,
+    (state.mode === 'wait' && state.done) || listenOver ? -1 : at,
+  );
   const upcoming = nextChord(song, state.steps, at, range.to);
   const currentSeq = step?.seq ?? range.from;
   const waiting = state.mode === 'wait';
   const finished = waiting
     ? state.done
-    : !playing &&
+    : state.mode === 'along' &&
+      !playing &&
       alongPassOver(state as AlongState) &&
       state.results.some((r) => r.outcome !== 'pending' && r.outcome !== 'auto');
 
   let feedback: Feedback | null;
-  if (waiting) {
+  if (state.mode === 'listen') {
+    feedback = listenFeedback(state, playing, countingIn);
+  } else if (waiting) {
     feedback = state.done
       ? {
           title: 'You reached the end',
@@ -643,6 +756,18 @@ function SongPractice({
           <button
             type="button"
             role="radio"
+            aria-checked={mode === 'listen'}
+            onClick={() => changeMode('listen')}
+            className="play__listen-mode"
+            title="Hear a guitar play this part first"
+            data-testid="mode-listen"
+          >
+            <ListenIcon />
+            Listen
+          </button>
+          <button
+            type="button"
+            role="radio"
             aria-checked={mode === 'wait'}
             onClick={() => changeMode('wait')}
           >
@@ -680,7 +805,7 @@ function SongPractice({
           {[song.tuningNote, song.capoNote].filter(Boolean).join(' ')}
         </p>
       )}
-      {!ready && (
+      {!ready && !listening && (
         <p className="drill__no-input" role="status">
           The app can&apos;t hear your guitar yet. <a href={hrefFor('setup')}>Set up your input</a>{' '}
           to practise with feedback.
@@ -700,7 +825,7 @@ function SongPractice({
               <span className="bar-tile__name">{bar.chordName ?? '–'}</span>
               <span className="bar-tile__ticks" aria-hidden="true">
                 {inBar.map((s) => {
-                  const r = state.results[s.index]!;
+                  const r = shown[s.index]!;
                   const tick =
                     s.index === at && pos === 'now'
                       ? 'now'
@@ -780,12 +905,29 @@ function SongPractice({
               </div>
             )}
           </div>
-          {backingNote && mode === 'along' && <p className="play__note">{backingNote}</p>}
+          {backingNote && mode !== 'wait' && <p className="play__note">{backingNote}</p>}
+          {listenNote && listening && <p className="play__note">{listenNote}</p>}
 
           <div className="play__progress">
-            <span data-testid="heard-count">
-              {heard} of {total} heard
-            </span>
+            {listening ? (
+              <span data-testid="listen-bar">
+                Bar {currentSeq - range.from + 1} of {range.to - range.from + 1}
+              </span>
+            ) : (
+              <span data-testid="heard-count">
+                {heard} of {total} heard
+              </span>
+            )}
+            {listenOver && (
+              <button
+                type="button"
+                className="outline-button"
+                onClick={() => changeMode('wait')}
+                data-testid="listen-try"
+              >
+                Now you try
+              </button>
+            )}
             {waiting && !state.done && playing && (
               <button
                 type="button"
@@ -841,6 +983,7 @@ function SongPractice({
           className="play-button"
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={togglePlay}
+          disabled={listening && !listenReady && !playing}
           data-testid="play-toggle"
         >
           {playing ? (
@@ -860,7 +1003,7 @@ function SongPractice({
             className="square-button"
             aria-label="Slower"
             onClick={() => setSpeed((s) => clampSpeed(s - 0.1))}
-            disabled={playing && mode === 'along'}
+            disabled={playing && mode !== 'wait'}
           >
             −
           </button>
@@ -870,7 +1013,7 @@ function SongPractice({
             className="square-button"
             aria-label="Faster"
             onClick={() => setSpeed((s) => clampSpeed(s + 0.1))}
-            disabled={playing && mode === 'along'}
+            disabled={playing && mode !== 'wait'}
           >
             +
           </button>
@@ -943,7 +1086,7 @@ function SongPractice({
               {!hasOtherParts && (
                 <span className="sound-menu__note">This song has no other parts.</span>
               )}
-              <span className="sound-menu__note">The sound plays in Play along.</span>
+              <span className="sound-menu__note">The sound plays in Listen and Play along.</span>
             </div>
           )}
         </div>

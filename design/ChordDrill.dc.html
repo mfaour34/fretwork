@@ -98,7 +98,7 @@ class Component extends DCLogic {
     const stageName = this.props.stage ?? 'Mix';
     const stageIdx = Math.max(0, ['String check', 'Hold', 'Changes', 'Mix'].indexOf(stageName));
     const lib = {
-      A: { frets: [-1, 0, 2, 2, 2, 0], fingers: [0, 0, 1, 2, 3, 0], miss: 5, third: 4, low: 1,
+      A: { frets: [-1, 0, 2, 2, 2, 0], fingers: [0, 0, 2, 1, 3, 0], miss: 5, third: 4, low: 1,
         missText: 'Your 3rd finger may be touching the high E. Lift it slightly.',
         extraText: 'The low E string rang. Start your strum from the A string.',
         wrongName: 'A minor', wrongText: 'Check your 3rd finger is on the B string, fret 2, not fret 1.' },

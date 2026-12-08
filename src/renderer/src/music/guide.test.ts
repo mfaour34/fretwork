@@ -4,17 +4,31 @@ import { TuningWatch, tuningHint } from './tuning';
 import { extraText, strumFeedback } from './feedback';
 
 describe('anchor and guide fingers', () => {
-  it('A to D: the 3rd finger slides along the 2nd thinnest string (as in the design)', () => {
+  it('A to D: the 1st finger stays on the 3rd thinnest string (A is 2-1-3, as JustinGuitar)', () => {
     const g = guideFinger('A', 'D');
-    expect(g).toMatchObject({ kind: 'guide', finger: 3 });
+    expect(g).toMatchObject({ kind: 'anchor', finger: 1 });
     expect(g.text).toBe(
-      "Guide finger: your 3rd finger slides along the 2nd thinnest string (B), fret 2 to fret 3. Don't lift it.",
+      "Anchor finger: keep your 1st finger on the 3rd thinnest string (G), fret 2. Don't lift it.",
     );
+    expect(guideFinger('D', 'A')).toMatchObject({ kind: 'anchor', finger: 1 });
   });
 
-  it('C to Am: a finger stays put', () => {
+  it('A to E: the 1st finger slides along the 3rd thinnest string', () => {
+    const g = guideFinger('A', 'E');
+    expect(g).toMatchObject({ kind: 'guide', finger: 1 });
+    expect(g.text).toBe(
+      "Guide finger: your 1st finger slides along the 3rd thinnest string (G), fret 2 to fret 1. Don't lift it.",
+    );
+    expect(guideFinger('E', 'A')).toMatchObject({ kind: 'guide', finger: 1 });
+  });
+
+  it('a finger stays put', () => {
+    // C and Am share the 1st and 2nd fingers; the 2nd is named first.
     expect(guideFinger('C', 'Am')).toMatchObject({ kind: 'anchor', finger: 2 });
-    expect(guideFinger('Em', 'E')).toMatchObject({ kind: 'anchor' });
+    expect(guideFinger('Am', 'C')).toMatchObject({ kind: 'anchor', finger: 2 });
+    expect(guideFinger('Em', 'E')).toMatchObject({ kind: 'anchor', finger: 2 });
+    expect(guideFinger('A', 'Am')).toMatchObject({ kind: 'anchor', finger: 2 });
+    expect(guideFinger('D', 'Dm')).toMatchObject({ kind: 'anchor', finger: 3 });
   });
 
   it('power chords keep the shape', () => {
@@ -26,7 +40,8 @@ describe('anchor and guide fingers', () => {
   });
 
   it('no shared finger: lift them together', () => {
-    expect(guideFinger('A', 'E').kind).toBe('none');
+    expect(guideFinger('G', 'C').kind).toBe('none');
+    expect(guideFinger('Dm', 'Am').kind).toBe('none');
     expect(guideFinger('D', 'E')).toMatchObject({ kind: 'guide', finger: 1 });
   });
 });

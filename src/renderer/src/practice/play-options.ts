@@ -5,11 +5,12 @@
 import { hashParams } from '../app/routes';
 import { parsePlayLink, playHref } from '../songs/play-link';
 import type { PlayLink } from '../songs/types';
-import type { BarRange, Mode } from './song-practice';
+import type { BarRange } from './song-practice';
+import type { PlayMode } from './song-screen';
 
 export interface PlayOptions {
   link: PlayLink | null;
-  mode?: Mode;
+  mode?: PlayMode;
   range?: BarRange;
   speed?: number;
   loop?: boolean;
@@ -26,7 +27,7 @@ export function parsePlayOptions(hash: string): PlayOptions {
   const p = hashParams(hash);
   const out: PlayOptions = { link: parsePlayLink(hash) };
   const mode = p.get('mode');
-  if (mode === 'wait' || mode === 'along') out.mode = mode;
+  if (mode === 'wait' || mode === 'along' || mode === 'listen') out.mode = mode;
   const from = Number(p.get('from'));
   const to = Number(p.get('to'));
   if (

@@ -13,6 +13,7 @@ import {
   recordOneMinute,
   recordSession,
   songOfTheDay,
+  planTitle,
   todaysPlan,
 } from './progress';
 import { OPEN_PATH, POWER_PATH } from '../music/chords';
@@ -163,6 +164,7 @@ describe("today's plan", () => {
     expect(plan.pair).toEqual(['A', 'D']);
     expect(plan.set).toEqual(['A', 'D']);
     expect(plan.title).toBe('A to D');
+    expect(plan.reason).toBe('A to D is the first change to learn.');
     expect(plan.song).not.toBeNull();
     expect(plan.song!.unlocked).toBe(false);
   });
@@ -186,8 +188,12 @@ describe("today's plan", () => {
     expect(plan.weakest).toBe('E');
     expect(plan.pair).toEqual(['D', 'E']);
     expect(plan.title).toBe('D to E');
+    expect(plan.reason).toBe('D to E is your slowest change.');
     doc = recordSession(doc, { counts: { A: { strums: 30, clean: 0 } }, changes: {} }, NOW);
     expect(todaysPlan(doc).title).toBe('A, then D to E');
+    expect(todaysPlan(doc).reason).toBe(
+      'A rings clean least often, and D to E is your slowest change.',
+    );
   });
 
   it('offers a song the player can play once its chords are mastered', () => {
@@ -235,5 +241,46 @@ describe("today's plan", () => {
         'louie-louie',
       );
     }
+  });
+});
+
+describe('the "D to D" plan (December 2026)', () => {
+  // One-chord drills (a chord tapped on the path) used to save a D|D "pair" with a slow
+  // change time, and today's plan then picked it: "D to D".
+  const broken: ChordProgressDoc = {
+    schemaVersion: 1,
+    chords: [
+      { name: 'A', bestPerMinute: 0, cleanRate: 0.9, state: 'learning', strums: 40 },
+      { name: 'D', bestPerMinute: 0, cleanRate: 0.5, state: 'learning', strums: 40 },
+    ],
+    pairs: [
+      { a: 'D', b: 'D', best: 0, tries: [], changeMs: 4200 },
+      { a: 'A', b: 'A', best: 0, tries: [], changeMs: 3000 },
+    ],
+  };
+
+  it('today’s plan never pairs a chord with itself, even from an old file', () => {
+    const plan = todaysPlan(broken, NOW);
+    expect(plan.pair[0]).not.toBe(plan.pair[1]);
+    expect(plan.pair).toEqual(['A', 'D']);
+    expect(plan.title).toBe('A to D');
+    expect(plan.reason).toBe('A to D is the first change to learn.');
+  });
+
+  it('reading the file drops the one-chord "pairs"', () => {
+    expect(normaliseProgress(broken).pairs).toEqual([]);
+  });
+
+  it('saving never writes one: drill sessions and one-minute counts', () => {
+    let doc = recordSession(emptyProgress(), { counts: {}, changes: { 'D|D': [3000] } }, NOW);
+    expect(doc.pairs).toEqual([]);
+    doc = recordOneMinute(doc, 'D', 'D', 12, NOW);
+    expect(doc).toEqual(recordSession(emptyProgress(), emptySession(), NOW));
+  });
+
+  it('a plan of one chord says "Practise D"', () => {
+    expect(planTitle(['D'], ['D', 'D'])).toBe('Practise D');
+    expect(planTitle(['A', 'D'], ['A', 'D'])).toBe('A to D');
+    expect(planTitle(['E', 'A', 'D'], ['A', 'D'])).toBe('E, then A to D');
   });
 });

@@ -1,144 +1,268 @@
-// The Chords page (Chords.dc.html): today's drill, the chord path (the next chord unlocks
-// at 30 changes a minute), the power-chord stage, ready-made sets, "Pick my own chords" (up
-// to 4), and the songs the player can play now.
+// The Chords page: choose what to practise (redesign, December 2026; the first version
+// followed Chords.dc.html and players could not see how to switch chords).
+// - Your path: four stages (A·D·E, Em·Am·Dm, C·G, power chords), "You are here", what opens
+//   each locked stage, the songs along the way. Tap a chord on it to see it below.
+// - Suggested for today: today's plan and why.
+// - Practise one chord: the tapped chord's finger picture and "Practise A".
+// - Practise a change: "Between [A] and [D]", then the drill or one-minute changes.
+// - Ready-made sets, "Pick my own chords" (up to 4), songs you can play now.
+// Links can preselect: #/chords?chord=E, #/chords?pair=A,D (the drill's "Change chords").
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useEscape } from '../app/keyboard';
-import { hrefFor } from '../app/routes';
-import { CheckIcon, PlayIcon } from '../components/icons';
+import { hashParams, hrefFor } from '../app/routes';
+import { ChordBox } from '../components/ChordBox';
+import { ChordPath } from '../components/ChordPath';
+import { ChordPicker } from '../components/ChordPicker';
+import { PlayIcon } from '../components/icons';
 import { TopNav } from '../components/TopNav';
-import { CHORD_PATH, type ChordName, OPEN_PATH, POWER_PATH } from '../music/chords';
-import { MAX_PICK, READY_SETS, setLabel, setParam } from '../music/sets';
+import { CHORDS, CHORD_PATH, type ChordName, isChordName } from '../music/chords';
+import { guideFinger } from '../music/guide';
+import { MAX_PICK, READY_SETS, parseSet, setLabel, setParam } from '../music/sets';
 import { songsForPlayer } from '../music/songs';
+import { dayPlan } from '../practice/day-plan';
+import { chordLine, pathView, unlockPair, withChord } from '../practice/path';
 import {
-  type PathChord,
+  MASTERED_PER_MINUTE,
   UNLOCK_PER_MINUTE,
   emptyProgress,
   masteredChords,
-  pathStates,
+  pairOf,
   todaysPlan,
+  unlockedChords,
 } from '../practice/progress';
 import { useProgress } from '../practice/useProgress';
-import { dayPlan } from '../practice/day-plan';
-
-const STATE_WORDS: Record<PathChord['state'], string> = {
-  mastered: 'mastered',
-  learning: 'learning',
-  new: 'new',
-  locked: 'locked',
-};
 
 function drillHref(chords: readonly string[]): string {
   return `#/chord-drill?set=${setParam(chords)}`;
 }
 
-function PathChip({
-  chord,
-  prev,
-  power,
-}: {
-  chord: PathChord;
-  prev: string | null;
-  power?: boolean;
-}) {
-  const locked = chord.state === 'locked';
-  const label =
-    `${chord.name}, ${STATE_WORDS[chord.state]}` +
-    (locked && prev ? `. Unlocks when ${prev} reaches ${UNLOCK_PER_MINUTE} changes a minute` : '') +
-    (chord.best ? `. Best ${chord.best} changes a minute` : '');
-  const className = `path-chip${power ? ' path-chip--power' : ''}`;
-  if (locked) {
-    return (
-      <span className={className} data-state="locked" role="img" aria-label={label} title={label}>
-        {chord.name}
-      </span>
-    );
-  }
+function minuteHref(pair: readonly string[]): string {
+  return `#/one-minute?pair=${setParam(pair)}`;
+}
+
+/** What the link asks for: a chord (?chord=E) or a pair (?pair=A,D). */
+function linked(): { chord: ChordName | null; pair: [ChordName, ChordName] | null } {
+  const params = hashParams(window.location.hash);
+  const chord = params.get('chord');
+  const pair = parseSet(params.get('pair'));
+  return {
+    chord: isChordName(chord) ? chord : null,
+    pair: pair.length >= 2 ? [pair[0]!, pair[1]!] : null,
+  };
+}
+
+function SwapIcon() {
   return (
-    <a
-      href={drillHref([chord.name])}
-      className={className}
-      data-state={chord.state}
-      aria-label={label}
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      aria-hidden="true"
     >
-      {chord.name}
-      {chord.state === 'mastered' && (
-        <span className="path-chip__done" aria-hidden="true">
-          <CheckIcon />
-        </span>
-      )}
-    </a>
+      <path d="M4 8h14l-4-4M20 16H6l4 4" />
+    </svg>
   );
 }
 
 export function ChordsScreen() {
   const { doc } = useProgress();
   const progress = doc ?? emptyProgress();
+  const view = pathView(progress);
   const plan = todaysPlan(progress);
-  const open = pathStates(progress, OPEN_PATH);
-  const power = pathStates(progress, POWER_PATH);
+  const planMinutes = dayPlan(plan).steps[0]!.minutes;
+  const unlocked = unlockedChords(progress);
   const songs = songsForPlayer(masteredChords(progress));
+
+  const [link] = useState(linked);
+  const [chosenChord, setChosenChord] = useState<ChordName | null>(link.chord);
+  const [chosenPair, setChosenPair] = useState<[ChordName, ChordName] | null>(link.pair);
+  // Until the player chooses: today's weakest chord and slowest change.
+  const chord = chosenChord ?? plan.weakest;
+  const pair = chosenPair ?? plan.pair;
+  const chordInfo = view.stages.flatMap((s) => s.path).find((c) => c.name === chord)!;
+  const pairRecord = pairOf(progress, pair[0], pair[1]);
+  const pairOptions = CHORD_PATH.filter((c) => unlocked.includes(c) || pair.includes(c));
+  const guide = guideFinger(pair[0], pair[1]);
+
+  // Arriving from the drill's "Change chords": show the pickers.
+  const choose = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (link.chord || link.pair) choose.current?.scrollIntoView({ block: 'start' });
+  }, [link]);
+
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<ChordName[]>([]);
   const pickButton = useRef<HTMLButtonElement>(null);
   const closePicker = useCallback(() => setPicking(false), []);
   useEscape(picking, closePicker, pickButton);
-  const drillMinutes = dayPlan(plan).steps[0]!.minutes;
-
   const toggle = (name: ChordName) =>
     setPicked((p) =>
       p.includes(name) ? p.filter((x) => x !== name) : p.length < MAX_PICK ? [...p, name] : p,
     );
 
+  const unlockFor = chordInfo.state === 'locked' ? unlockPair(chord) : null;
+
   return (
     <div className="screen">
       <TopNav current="chords" />
       <main className="chords">
-        <section className="chords__today" aria-label="Today's chords">
-          <span className="eyebrow">Today&apos;s chords · {drillMinutes} min</span>
-          <h1 className="chords__title">{plan.title}</h1>
-          <a href={drillHref(plan.set)} className="start-button start-button--large">
-            <PlayIcon />
-            Start
-          </a>
-        </section>
-
-        <section className="chords__group" aria-label="Your chords">
-          <span className="chords__caption">Your chords · click one to practise it</span>
-          <div className="chords__row" data-testid="chord-path">
-            {open.map((c, i) => (
-              <PathChip key={c.name} chord={c} prev={OPEN_PATH[i - 1] ?? null} />
-            ))}
+        <div className="chords__top">
+          <div className="chords__intro">
+            <h1 className="chords__title">Choose what to practise</h1>
+            <p className="chords__lead">
+              Follow your path, or tap any chord to practise it. Open chords are bright; locked ones
+              say what opens them.
+            </p>
           </div>
+          <section className="suggest" aria-labelledby="suggest-title">
+            <span className="eyebrow">Suggested for today · {planMinutes} min</span>
+            <h2 className="suggest__title" id="suggest-title">
+              {plan.title}
+            </h2>
+            <p className="suggest__why" data-testid="plan-reason">
+              {plan.reason}
+            </p>
+            <a
+              href={drillHref(plan.set)}
+              className="start-button"
+              aria-label={`Start today's chords: ${plan.title}`}
+            >
+              <PlayIcon />
+              Start
+            </a>
+          </section>
+        </div>
+
+        <section className="chords__path" aria-labelledby="path-title">
+          <div className="chords__path-head">
+            <h2 className="chords__h2" id="path-title">
+              Your path
+            </h2>
+            <span className="chords__caption">Tap a chord to see it and practise it.</span>
+          </div>
+          <ChordPath
+            view={view}
+            selected={chord}
+            onSelect={(c) => {
+              setChosenChord(c);
+            }}
+          />
+          <p className="path__next" data-testid="path-next">
+            {view.next ? (
+              <>
+                <strong>Next to open: {view.next.chord}.</strong> Make {UNLOCK_PER_MINUTE} clean
+                changes a minute between {view.next.pair[0]} and {view.next.pair[1]}
+                {view.next.best ? ` (your best so far: ${view.next.best})` : ''}.{' '}
+                <a href={minuteHref(view.next.pair)} className="path__next-link">
+                  Time {view.next.pair[0]} and {view.next.pair[1]}
+                </a>
+              </>
+            ) : (
+              <>
+                <strong>Every chord is open.</strong> Keep going until each one is mastered (
+                {MASTERED_PER_MINUTE} clean changes a minute).
+              </>
+            )}
+          </p>
         </section>
 
-        <section className="chords__group" aria-label="Power chords">
-          <span className="chords__caption">Power chords · after the open chords</span>
-          <div className="chords__row">
-            {power.map((c, i) => (
-              <PathChip
-                key={c.name}
-                chord={c}
-                power
-                prev={i < 2 ? OPEN_PATH[OPEN_PATH.length - 1]! : POWER_PATH[i - 1]!}
+        <div className="chords__choose" ref={choose}>
+          <section className="choose-card" aria-labelledby="one-title" data-testid="one-chord">
+            <h2 className="choose-card__title" id="one-title">
+              Practise one chord
+            </h2>
+            <div className="one-chord">
+              <div className="one-chord__text">
+                <span className="one-chord__name">{chord}</span>
+                <span className="one-chord__full">{CHORDS[chord].fullName}</span>
+                <p className="one-chord__line">{chordLine(chordInfo)}</p>
+                {unlockFor ? (
+                  <a href={minuteHref(unlockFor)} className="outline-button">
+                    Time {unlockFor[0]} and {unlockFor[1]}
+                  </a>
+                ) : (
+                  <a href={drillHref([chord])} className="start-button">
+                    <PlayIcon />
+                    Practise {chord}
+                  </a>
+                )}
+              </div>
+              <ChordBox chord={chord} size="medium" />
+            </div>
+          </section>
+
+          <section className="choose-card" aria-labelledby="change-title" data-testid="pair-picker">
+            <h2 className="choose-card__title" id="change-title">
+              Practise a change
+            </h2>
+            <div className="pair-picker">
+              <span className="pair-picker__words">Between</span>
+              <ChordPicker
+                label="First chord"
+                value={pair[0]}
+                options={pairOptions}
+                onChoose={(c) => setChosenPair(withChord(pair, 0, c))}
               />
-            ))}
-          </div>
-        </section>
+              <span className="pair-picker__words">and</span>
+              <ChordPicker
+                label="Second chord"
+                align="right"
+                value={pair[1]}
+                options={pairOptions}
+                onChoose={(c) => setChosenPair(withChord(pair, 1, c))}
+              />
+              <button
+                type="button"
+                className="square-button pair-picker__swap"
+                aria-label="Swap the two chords"
+                title="Swap the two chords"
+                onClick={() => setChosenPair([pair[1], pair[0]])}
+              >
+                <SwapIcon />
+              </button>
+            </div>
+            <p className="pair-picker__best" data-testid="pair-best">
+              {pairRecord?.tries.length
+                ? `Your best: ${pairRecord.best} clean changes a minute. ${MASTERED_PER_MINUTE} is mastered.`
+                : `Not timed yet. ${MASTERED_PER_MINUTE} clean changes a minute is mastered.`}
+            </p>
+            {guide.kind !== 'none' && <p className="pair-picker__guide">{guide.text}</p>}
+            <div className="pair-picker__actions">
+              <a href={drillHref(pair)} className="start-button">
+                <PlayIcon />
+                Start the drill
+              </a>
+              <a href={minuteHref(pair)} className="outline-button">
+                One-minute changes
+              </a>
+            </div>
+          </section>
+        </div>
 
-        <section className="chords__group" aria-label="Ready-made sets">
-          <span className="chords__caption">Ready-made sets</span>
+        <section className="chords__group" aria-labelledby="sets-title">
+          <h2 className="chords__h2" id="sets-title">
+            Ready-made sets
+          </h2>
           <div className="chords__sets">
             {READY_SETS.map((s) => (
-              <a key={setLabel(s.chords)} href={drillHref(s.chords)} className="set-card">
+              <div key={setLabel(s.chords)} className="set-card">
                 <span className="set-card__chords">{setLabel(s.chords)}</span>
                 <span className="set-card__note">{s.note}</span>
-              </a>
+                <a
+                  href={drillHref(s.chords)}
+                  className="outline-button outline-button--small set-card__go"
+                  aria-label={`Practise ${setLabel(s.chords)}`}
+                >
+                  Practise these
+                </a>
+              </div>
             ))}
           </div>
-        </section>
-
-        <section className="chords__group">
           <button
             type="button"
             className="text-button text-button--amber"
@@ -181,11 +305,12 @@ export function ChordsScreen() {
         <section className="chords__group chords__songs" aria-label="Songs you can play now">
           <h2 className="chords__h2">Songs you can play now</h2>
           <p className="chords__caption">
-            A song unlocks when you have mastered its chords (60 changes a minute).
+            A song unlocks when you have mastered its chords ({MASTERED_PER_MINUTE} changes a
+            minute).
           </p>
           <ul className="song-list">
-            {songs.map(({ song, unlocked, needs }) => (
-              <li key={song.id} className="song-row" data-unlocked={unlocked}>
+            {songs.map(({ song, unlocked: open, needs }) => (
+              <li key={song.id} className="song-row" data-unlocked={open}>
                 <span className="song-row__text">
                   <span className="song-row__title">
                     {song.title}
@@ -195,7 +320,7 @@ export function ChordsScreen() {
                     {song.chords.join(', ')} · {song.note}
                   </span>
                 </span>
-                {unlocked ? (
+                {open ? (
                   song.source === 'lesson' ? (
                     <a
                       href={`${hrefFor('play')}?lesson=${song.id}`}

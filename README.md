@@ -39,9 +39,10 @@ Everything is shown as finger positions, with **strings named by thickness** ("t
 <td width="50%" valign="top">
 
 ### 🎸 Chords
-- **A path through the first chords:** A and D, then E, Em, Am, Dm, C and G. After that comes a power-chord stage for electric guitar (F5, Bb5, Ab5, Db5).
+- **A path you can see:** four stages (A · D · E, then Em · Am · Dm, then C · G, then power chords for electric guitar), with "You are here", what opens each locked chord in plain words, and the songs that open along the way.
+- **Choose what to practise:** tap any chord to see where your fingers go and practise it, or pick the two chords to change between for the drill or one-minute changes.
 - **Chord drill:** check each string, hold the chord, change between chords, then mix them, at 40, 60 or 80 beats a minute.
-- **One-minute changes:** count how many clean changes between two chords you make in a minute. 30 unlocks the next chord, and 60 means you've mastered it.
+- **One-minute changes:** count how many clean changes between two chords you make in a minute, and change the two chords right on that screen. 30 unlocks the next chord, and 60 means you've mastered it.
 - **Per-string feedback:** heard, not heard, extra string, or "sounded like another chord", with the fix for each.
 - **Ready-made sets:** "A, D, E", "Am, C, G", "G, D, Em, C" and power chords, or pick your own.
 
@@ -59,6 +60,8 @@ Everything is shown as finger positions, with **strings named by thickness** ("t
 - **Seven songs included:** Ode to Joy, When the Saints, Happy Birthday, Amazing Grace, Greensleeves, Scarborough Fair and House of the Rising Sun, in our own beginner arrangements.
 - **Import Guitar Pro files** you already have (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`). Fretwork picks the guitar part, reads the chord names, and tells you in one sentence if the song needs a capo or a different tuning.
 - **Three levels:** chords only, simplified, or the full part.
+- **Listen first:** hear the part played on a guitar sound while the finger picture follows along. Nothing is judged; then press "Now you try".
+- **A good sound bank included:** the guitar in Listen and the backing band use [GeneralUser GS](https://www.schristiancollins.com) by S. Christian Collins, so everything plays offline.
 - **Wait for me:** the song stops until it hears the right note or chord. "Skip this bit" gets you past a messy tab.
 - **Play along:** the rest of the band plays the backing, in time with the scoring, with a count-in and metronome.
 - **Loop a section** and slow it down. Results show how each bar went, give one tip, and offer "practise the weak bars slower".
@@ -81,8 +84,10 @@ Everything is shown as finger positions, with **strings named by thickness** ("t
 | **Chord drill**: one sentence about what it heard, and the finger picture | **Songs**: hold the chord, pick the string it shows, and the song waits for you |
 | <img src="docs/screenshots/play-melody.png" alt="Melody on a fretboard picture"> | <img src="docs/screenshots/one-minute.png" alt="One-minute changes"> |
 | **Melodies**: the string to pick is lit up on the finger picture, never tab numbers | **One-minute changes**: the classic beginner exercise, counted for you |
-| <img src="docs/screenshots/chords.png" alt="Chords page"> | <img src="docs/screenshots/progress.png" alt="Progress"> |
-| **Chords**: your path, ready-made sets, and songs you can already play | **Progress**: minutes per day, best changes per chord, song bests |
+| <img src="docs/screenshots/chords.png" alt="Chords page with the path"> | <img src="docs/screenshots/chords-pick.png" alt="Choosing a chord and a change"> |
+| **Chords**: your path through four stages, where you are, and what opens next | **Choose what to practise**: tap a chord to see it, or pick the two chords to change between |
+| <img src="docs/screenshots/listen.png" alt="A song in Listen mode"> | <img src="docs/screenshots/progress.png" alt="Progress"> |
+| **Listen**: hear the part on a guitar sound while the picture follows, then "Now you try" | **Progress**: minutes per day, best changes per chord, song bests |
 | <img src="docs/screenshots/songs.png" alt="Songs"> | <img src="docs/screenshots/results.png" alt="Results"> |
 | **Songs**: included lessons and your own Guitar Pro files | **Results**: how each bar went and one tip |
 
@@ -129,7 +134,7 @@ Open **Progress** to see your minutes and best scores. The plan changes as you i
 - turns hammer-ons, slides and ties into "keep holding", and bends into the note you bend to.
 
 On the Play screen:
-- **Wait for me** or **Play along**
+- **Listen** (hear how it goes, nothing judged), **Wait for me** or **Play along**
 - the **speed** (− / +)
 - a **section to practise**, with **Loop**
 - the **Sound** menu: metronome, count-in and backing volume

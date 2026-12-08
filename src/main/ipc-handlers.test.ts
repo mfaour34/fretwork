@@ -57,6 +57,20 @@ describe('IPC handler table', () => {
   it('answers the app version', async () => {
     expect(await call(IPC.appVersion)).toBe('1.2.3');
   });
+
+  it('hands over the SoundFont, or null without one (the renderer falls back)', async () => {
+    expect(await call(IPC.audioSoundFont)).toBeNull();
+    const bytes = new Uint8Array([1, 2, 3]);
+    const withFont = createIpcHandlers(
+      store,
+      location,
+      () => '1',
+      undefined,
+      undefined,
+      () => Promise.resolve(bytes),
+    );
+    expect(await withFont[IPC.audioSoundFont]?.(appPage)).toBe(bytes);
+  });
 });
 
 describe('IPC sender check', () => {

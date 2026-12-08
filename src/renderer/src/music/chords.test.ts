@@ -23,6 +23,66 @@ function chordPcs(symbol: string): Set<number> {
   return new Set(c.notes.map((n) => Note.chroma(n)));
 }
 
+/**
+ * Frets and fingers checked against beginner sources in December 2026 (low E → high E;
+ * null = not played, 0 = open; fingers 1 = index … 4 = little). Where teachers differ, this
+ * is JustinGuitar's Beginner Course version (the course the players follow):
+ * - A 2-1-3: justinguitar.com/guitar-lessons/exploring-the-a-shape-bg-2102 (1-2-3 is the
+ *   other common fingering: guitarworld.com/lessons/how-to-play-the-a-chord).
+ * - D, E, G, C, Am: guitarworld.com lessons and the JustinGuitar lessons agree.
+ * - Em 2-3 (JustinGuitar's regular fingering, Fender); 1-2 is the alternative.
+ * - Dm 2-3-1 (JustinGuitar BC-123); 2-4-1 is the alternative.
+ * - Fmaj7 3-2-1 (Fender).
+ * - Power chords 1-3-4: index on the root, 3rd and 4th fingers on the fifth and octave
+ *   (Guitar World, JustinGuitar BG-1201); the 3rd finger flat across two strings is the
+ *   alternative.
+ */
+const VERIFIED_FINGERINGS: Record<
+  string,
+  { frets: (number | null)[]; fingers: (number | null)[] }
+> = {
+  A: { frets: [null, 0, 2, 2, 2, 0], fingers: [null, 0, 2, 1, 3, 0] },
+  D: { frets: [null, null, 0, 2, 3, 2], fingers: [null, null, 0, 1, 3, 2] },
+  E: { frets: [0, 2, 2, 1, 0, 0], fingers: [0, 2, 3, 1, 0, 0] },
+  Em: { frets: [0, 2, 2, 0, 0, 0], fingers: [0, 2, 3, 0, 0, 0] },
+  Am: { frets: [null, 0, 2, 2, 1, 0], fingers: [null, 0, 2, 3, 1, 0] },
+  Dm: { frets: [null, null, 0, 2, 3, 1], fingers: [null, null, 0, 2, 3, 1] },
+  C: { frets: [null, 3, 2, 0, 1, 0], fingers: [null, 3, 2, 0, 1, 0] },
+  G: { frets: [3, 2, 0, 0, 0, 3], fingers: [2, 1, 0, 0, 0, 3] },
+  F5: { frets: [1, 3, 3, null, null, null], fingers: [1, 3, 4, null, null, null] },
+  Bb5: { frets: [null, 1, 3, 3, null, null], fingers: [null, 1, 3, 4, null, null] },
+  Ab5: { frets: [4, 6, 6, null, null, null], fingers: [1, 3, 4, null, null, null] },
+  Db5: { frets: [null, 4, 6, 6, null, null], fingers: [null, 1, 3, 4, null, null] },
+  Fmaj7: { frets: [null, null, 3, 2, 1, 0], fingers: [null, null, 3, 2, 1, 0] },
+};
+
+describe('verified fingerings', () => {
+  it('covers every shape in the library', () => {
+    expect(Object.keys(VERIFIED_FINGERINGS).sort()).toEqual(Object.keys(CHORDS).sort());
+  });
+
+  it.each(Object.keys(VERIFIED_FINGERINGS))('%s: frets and fingers match the table', (name) => {
+    const c = CHORDS[name as keyof typeof CHORDS];
+    expect({ frets: c.frets, fingers: c.fingers }).toEqual(VERIFIED_FINGERINGS[name]);
+  });
+
+  it('A tips name the finger on each string (2-1-3)', () => {
+    expect(CHORDS.A.tips.stringMissed[2]).toMatch(/^Your 2nd finger may not press/);
+    expect(CHORDS.A.tips.stringMissed[3]).toMatch(/^Your 1st finger may not press/);
+    expect(CHORDS.A.tips.stringMissed[4]).toMatch(/^Your 3rd finger may not press/);
+    expect(CHORDS.A.tips.stringMissed[1]).toMatch(/^Your 2nd finger may be touching/);
+  });
+
+  it('every tip that names a finger and a fretted string has that finger there', () => {
+    for (const c of Object.values(CHORDS)) {
+      for (const s of playedStrings(c.frets)) {
+        const m = /^Your (\d)\w+ finger may not press hard enough on/.exec(c.tips.stringMissed[s]);
+        if (m) expect(c.fingers[s]).toBe(Number(m[1]));
+      }
+    }
+  });
+});
+
 describe('chord library', () => {
   it('has the open chords, then the power-chord stage, in path order', () => {
     expect(CHORD_PATH).toEqual([
