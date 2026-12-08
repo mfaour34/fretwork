@@ -265,7 +265,7 @@ export function ChordsScreen() {
           </div>
           <button
             type="button"
-            className="text-button text-button--amber"
+            className="text-button text-button--brand"
             aria-expanded={picking}
             ref={pickButton}
             onClick={() => setPicking((p) => !p)}

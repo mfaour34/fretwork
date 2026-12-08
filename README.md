@@ -7,12 +7,12 @@
 **A guitar teacher for real beginners that listens while you play.**
 It teaches chords first, then songs, and shows where your fingers go: no tab, no theory and no tuner.
 
-[![CI](https://github.com/mfaour34/guitar-app/actions/workflows/ci.yml/badge.svg)](https://github.com/mfaour34/guitar-app/actions/workflows/ci.yml)
-[![release](https://img.shields.io/github/v/release/mfaour34/guitar-app?color=f5b544)](https://github.com/mfaour34/guitar-app/releases/latest)
-[![license](https://img.shields.io/badge/license-GPL--3.0-3fd3e8)](LICENSE)
+[![CI](https://github.com/mfaour34/fretwork/actions/workflows/ci.yml/badge.svg)](https://github.com/mfaour34/fretwork/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/mfaour34/fretwork?color=FF8A4C)](https://github.com/mfaour34/fretwork/releases/latest)
+[![license](https://img.shields.io/badge/license-GPL--3.0-3F8F5A)](LICENSE)
 ![platform](https://img.shields.io/badge/Windows-10%20%7C%2011-555)
 
-[**Download the installer**](https://github.com/mfaour34/guitar-app/releases/latest) · [Features](#features) · [Getting started](#getting-started) · [Daily practice](#a-days-practice) · [Songs](#songs) · [Build](#building-from-source)
+[**Download the installer**](https://github.com/mfaour34/fretwork/releases/latest) · [Features](#features) · [Getting started](#getting-started) · [Daily practice](#a-days-practice) · [Songs](#songs) · [Build](#building-from-source)
 
 <img src="docs/screenshots/home.png" width="860" alt="Fretwork home screen with today's 15-minute plan">
 
@@ -31,6 +31,8 @@ Fretwork listens through your amp's USB cable or your computer's microphone. It 
 - *"That sounded like A minor. Lift your first finger to make it A."*
 
 Everything is shown as finger positions, with **strings named by thickness** ("the thickest string") rather than by number. It never says "wrong", only what it didn't hear. Everything runs on your PC: no account, no internet, no subscription.
+
+It's easy on the eyes too: a warm, light design with soft colours and big round buttons.
 
 ## Features
 
@@ -63,7 +65,7 @@ Everything is shown as finger positions, with **strings named by thickness** ("t
 - **Listen first:** hear the part played on a guitar sound while the finger picture follows along. Nothing is judged; then press "Now you try".
 - **A good sound bank included:** the guitar in Listen and the backing band use [GeneralUser GS](https://www.schristiancollins.com) by S. Christian Collins, so everything plays offline.
 - **Wait for me:** the song stops until it hears the right note or chord. "Skip this bit" gets you past a messy tab.
-- **Play along:** the rest of the band plays the backing, in time with the scoring, with a count-in and metronome.
+- **Play along:** the rest of the band plays the backing, in time with the scoring, with a count-in (a metronome is in the Sound menu if you want one).
 - **Loop a section** and slow it down. Results show how each bar went, give one tip, and offer "practise the weak bars slower".
 
 ### 🎛️ Setup
@@ -94,7 +96,7 @@ Everything is shown as finger positions, with **strings named by thickness** ("t
 ## Getting started
 
 ### 1. Install
-1. Download **`Fretwork-Setup-x.y.z-x64.exe`** from [Releases](https://github.com/mfaour34/guitar-app/releases/latest) and run it. It installs for your Windows user only, needs no admin rights, and adds desktop and Start-menu shortcuts.
+1. Download **`Fretwork-Setup-x.y.z-x64.exe`** from [Releases](https://github.com/mfaour34/fretwork/releases/latest) and run it. It installs for your Windows user only, needs no admin rights, and adds desktop and Start-menu shortcuts.
 2. The installer isn't code-signed, so Windows may say *"Windows protected your PC"*. Click **More info**, then **Run anyway**.
 
 **Requirements:** Windows 10 or 11 (x64), plus a guitar and one of these:
@@ -137,7 +139,7 @@ On the Play screen:
 - **Listen** (hear how it goes, nothing judged), **Wait for me** or **Play along**
 - the **speed** (− / +)
 - a **section to practise**, with **Loop**
-- the **Sound** menu: metronome, count-in and backing volume
+- the **Sound** menu: count-in, metronome (off unless you turn it on) and backing volume
 
 Press **Done** for your results.
 
@@ -200,7 +202,7 @@ src/renderer/    React screens and components
 src/shared/      types shared by all three
 e2e/             Playwright tests
 docs/            milestone notes (docs/milestones/) and the owner checklist
-design/          the original design screens
+design/          the original (dark) design screens, kept for reference; the current look is in docs/design-notes/calm-theme.md
 ```
 
 How it was built, and why, is in [`guitar-app-implementation-plan.md`](guitar-app-implementation-plan.md), [`guitar-app-research-v2.md`](guitar-app-research-v2.md) and the per-milestone notes in [`docs/milestones/`](docs/milestones/).

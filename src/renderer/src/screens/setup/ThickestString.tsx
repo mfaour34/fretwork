@@ -14,7 +14,7 @@ export function ThickestString() {
             x2="252"
             y1={14 + i * 14}
             y2={14 + i * 14}
-            stroke={i === 0 ? 'var(--color-amber)' : 'var(--color-line-faint)'}
+            stroke={i === 0 ? 'var(--color-brand)' : 'var(--color-line-deep)'}
             strokeWidth={w}
             strokeLinecap="round"
           />

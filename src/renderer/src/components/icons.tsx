@@ -1,20 +1,20 @@
 // Small inline icons from the design. All are decorative (aria-hidden).
 
+/** The app logo: build/icon.svg's drawing (a cream guitar on an orange tile), fixed colours. */
 export function LogoIcon() {
   return (
-    <svg
-      width="26"
-      height="26"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="var(--color-amber)"
-      strokeWidth="2"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <path d="M14 4l6 6" />
-      <path d="M17 7l-9 9" />
-      <circle cx="7" cy="17" r="4" />
+    <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
+      <rect width="24" height="24" rx="6.5" fill="#FF8A4C" />
+      <g transform="translate(-0.8 0.8)">
+        <g fill="#FFF6EC">
+          <path d="M13.2 10.8 L18.4 5.6" stroke="#FFF6EC" strokeWidth="2.1" strokeLinecap="round" />
+          <rect x="17" y="3.2" width="3.8" height="3.8" rx="1.3" transform="rotate(45 18.9 5.1)" />
+          <circle cx="13.1" cy="10.9" r="3.5" />
+          <circle cx="9.6" cy="14.4" r="4.7" />
+        </g>
+        <circle cx="11.2" cy="12.8" r="1.55" fill="#3D2C20" />
+        <path d="M7.4 14.6 L9.4 16.6" stroke="#3D2C20" strokeWidth="1.1" strokeLinecap="round" />
+      </g>
     </svg>
   );
 }
@@ -67,7 +67,7 @@ export function AmpIcon() {
       height="56"
       viewBox="0 0 24 24"
       fill="none"
-      stroke="var(--color-amber)"
+      stroke="var(--color-brand)"
       strokeWidth="1.5"
       aria-hidden="true"
     >
@@ -86,7 +86,7 @@ export function MicIcon() {
       height="56"
       viewBox="0 0 24 24"
       fill="none"
-      stroke="var(--color-amber)"
+      stroke="var(--color-brand)"
       strokeWidth="1.5"
       aria-hidden="true"
     >

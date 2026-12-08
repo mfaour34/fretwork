@@ -1,48 +1,71 @@
-/* Design tokens, taken from the design screens in design/*.dc.html.
-   Colour rules (design/canvas.json): amber = actions and brand, cyan = hit / in tune,
-   rose with an X = miss. Hit and miss also differ in lightness and shape. */
+/* Design tokens: the Calm theme (docs/design-notes/calm-theme.md). One light theme: warm
+   cream ground, white cards, soft peach and sage panels, dark brown text.
+   Colour rules: brand (orange) = actions and "you are here"; good (green) = heard, in tune,
+   hit; miss (rose, always with an X, a "?" or a hollow mark) = not heard. Hit and miss also
+   differ in lightness and shape. Text colours pass WCAG AA (contrast.test.ts). */
 
 :root {
   /* Grounds and surfaces */
-  --color-ground: #101217;
-  --color-surface: #1b1f28;
-  --color-surface-sunken: #15181f;
-  --color-surface-raised: #232834;
+  --color-ground: #fff6ec;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #faede0;
+  --color-surface-raised: #ffffff;
+  /* Soft tinted panels */
+  --color-peach: #ffe9d6;
+  --color-sage: #e3eedd;
 
-  /* Lines (borders and dividers) */
-  --color-line: #262b36;
-  --color-line-strong: #2a2f3b;
-  --color-line-muted: #3a4050;
-  --color-line-faint: #4a5162;
+  /* Lines (borders and dividers), from a hairline to the darkest */
+  --color-line: #f1e2d3;
+  --color-line-strong: #ead7c4;
+  --color-line-control: #dcc5af;
+  --color-line-deep: #b89c83;
 
   /* Text */
-  --color-text: #eceef2;
-  --color-text-soft: #c9ced8;
-  --color-muted: #a6adbb;
-  --color-dim: #8a92a3;
+  --color-text: #3d2c20;
+  --color-text-soft: #5c4636;
+  --color-muted: #735d4c;
+  --color-dim: #7a6453;
 
-  /* Amber: actions and brand */
-  --color-amber: #f5b544;
-  --color-amber-hover: #ffd17a;
-  --color-amber-soft: #f5c870;
-  --color-amber-ground: #2a2416;
-  --color-amber-line: #5a4723;
-  --color-on-amber: #1a1405;
-  /* Body text on an amber ground (Setup.dc.html problem boxes) */
-  --color-amber-text: #e8d9b8;
+  /* Brand (orange): actions and brand */
+  --color-brand: #ff8a4c;
+  --color-brand-hover: #ff9b63;
+  /* Orange for text, links and the focus ring on light grounds */
+  --color-brand-text: #a8461a;
+  /* Selected nav item, "you are here", attention boxes */
+  --color-brand-ground: #ffe3cc;
+  --color-brand-line: #f5c4a1;
+  /* Text on an orange fill */
+  --color-on-brand: #3d2c20;
+  /* Body text on a brand ground (problem boxes) */
+  --color-brand-ink: #5c3a22;
 
-  /* Cyan: hit, in tune, ready */
-  --color-cyan: #56d4e8;
-  --color-cyan-ground: #132a2f;
-  --color-cyan-line: #1f4a52;
-  --color-cyan-text: #d5eef2;
+  /* Good (green): hit, in tune, heard, ready */
+  --color-good: #3f8f5a;
+  --color-good-ground: #e3eedd;
+  --color-good-line: #b5d3ae;
+  --color-good-text: #2e6b42;
+  --color-on-good: #ffffff;
 
-  /* Rose: miss (always with an X as well) */
-  --color-rose: #ff7a90;
-  --color-rose-soft: #ff9dae;
+  /* Miss (rose): not heard (always with an X, a "?" or a hollow mark as well) */
+  --color-miss: #b23a4f;
+  --color-miss-text: #a9364b;
+  --color-miss-ground: #fbe6e8;
+
+  /* Chord and fret pictures: a light wood board, brown frets and strings, orange fingers */
+  --color-wood: #f7e4ca;
+  --color-fret: #b89c83;
+  --color-string: #8a6e58;
+  --color-string-off: #cdb49c;
+  --color-finger: #c2541e;
+  --color-on-finger: #ffffff;
+
+  /* Shadows: very soft, warm, used sparingly */
+  --shadow-soft: 0 2px 10px rgb(61 44 32 / 6%);
+  --shadow-card: 0 6px 24px rgb(61 44 32 / 8%);
+  --shadow-raised: 0 14px 40px rgb(61 44 32 / 16%);
 
   /* Type */
-  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-display: 'Nunito', system-ui, sans-serif;
   --font-body: 'Inter', system-ui, sans-serif;
   --text-xs: 13px;
   --text-sm: 14px;
@@ -66,10 +89,11 @@
   --space-10: 40px;
 
   /* Radii */
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 22px;
+  --radius-2xl: 28px;
   --radius-pill: 999px;
 
   /* Sizes */

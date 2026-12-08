@@ -118,7 +118,14 @@ export function LevelCheck({
             className="level-bar__zone"
             style={{ left: `${METER_GOOD_FROM}%`, width: `${METER_GOOD_TO - METER_GOOD_FROM}%` }}
           />
-          <span className="level-bar__fill" style={{ width: `${fill}%` }} />
+          <span
+            className={
+              Number.isFinite(level.heldDb) && !inGood && fill >= METER_GOOD_FROM
+                ? 'level-bar__fill level-bar__fill--loud'
+                : 'level-bar__fill'
+            }
+            style={{ width: `${fill}%` }}
+          />
         </span>
         <span className="level-card__scale">
           <span>Too quiet</span>

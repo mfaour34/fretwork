@@ -179,7 +179,7 @@ export function ChooseInput({ startWithMic, onChosen }: ChooseInputProps) {
       )}
       <button
         type="button"
-        className="text-button text-button--amber"
+        className="text-button text-button--brand"
         onClick={() => void detect()}
         disabled={view === 'busy'}
       >

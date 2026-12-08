@@ -151,7 +151,7 @@ function SongList() {
                         <span className="song-list__detail">Remove it?</span>
                         <button
                           type="button"
-                          className="text-button text-button--amber"
+                          className="text-button text-button--brand"
                           onClick={() => void remove(s.id)}
                         >
                           Yes, remove

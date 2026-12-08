@@ -17,7 +17,7 @@
 .song-head h1 {
   font-family: var(--font-display);
   font-size: var(--text-3xl);
-  font-weight: 600;
+  font-weight: 800;
 }
 
 .song-head__sub {
@@ -31,8 +31,9 @@
 }
 
 .song-section h2 {
-  font-size: var(--text-md);
-  font-weight: 600;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 800;
 }
 
 .song-section__note {
@@ -54,9 +55,10 @@
   text-align: left;
   cursor: pointer;
   background: var(--color-surface);
-  border: 2px solid var(--color-line-strong);
-  border-radius: var(--radius-md);
-  padding: 16px 18px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-soft);
+  padding: 16px 20px;
 }
 
 .song-option--small {
@@ -65,15 +67,17 @@
 }
 
 .song-option[aria-checked='true'] {
-  border-color: var(--color-amber);
+  border-color: var(--color-brand);
+  background: var(--color-brand-ground);
+  box-shadow: none;
 }
 
 .song-option:hover {
-  border-color: var(--color-amber-line);
+  border-color: var(--color-brand-line);
 }
 
 .song-option[aria-checked='true']:hover {
-  border-color: var(--color-amber);
+  border-color: var(--color-brand);
 }
 
 .song-option__name {
@@ -98,23 +102,21 @@
   display: flex;
   gap: 14px;
   align-items: center;
-  padding: 16px 20px;
-  border-radius: var(--radius-lg);
-  background: var(--color-cyan-ground);
-  border: 1px solid var(--color-cyan-line);
+  padding: 18px 22px;
+  border-radius: var(--radius-xl);
+  background: var(--color-good-ground);
 }
 
 .song-facts--attention {
-  background: var(--color-amber-ground);
-  border-color: var(--color-amber-line);
+  background: var(--color-brand-ground);
 }
 
 .song-facts__mark {
   flex: 0 0 30px;
   height: 30px;
   border-radius: 50%;
-  background: var(--color-cyan);
-  color: #0e2a30;
+  background: var(--color-good);
+  color: var(--color-on-good);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -122,8 +124,8 @@
 }
 
 .song-facts--attention .song-facts__mark {
-  background: var(--color-amber);
-  color: var(--color-on-amber);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
 }
 
 .song-facts__body {
@@ -139,13 +141,13 @@
 }
 
 .song-facts__text {
-  color: var(--color-cyan-text);
+  color: var(--color-good-text);
   font-size: var(--text-sm);
   line-height: 1.5;
 }
 
 .song-facts--attention .song-facts__text {
-  color: var(--color-amber-text);
+  color: var(--color-brand-ink);
 }
 
 .song-go {
@@ -165,17 +167,17 @@
   display: flex;
   align-items: center;
   height: 56px;
-  padding: 0 32px;
-  border-radius: var(--radius-md);
-  background: var(--color-amber);
-  color: var(--color-on-amber);
+  padding: 0 34px;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+  color: var(--color-on-brand);
   font-weight: 600;
   font-size: var(--text-md);
 }
 
 .song-go__button:hover {
-  background: var(--color-amber-hover);
-  color: var(--color-on-amber);
+  background: var(--color-brand-hover);
+  color: var(--color-on-brand);
 }
 
 .song-list {
@@ -192,9 +194,9 @@
   align-items: center;
   gap: var(--space-4);
   background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  padding: 6px 8px 6px 18px;
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-soft);
+  padding: 6px 10px 6px 24px;
 }
 
 .song-list__open {
@@ -208,7 +210,7 @@
 }
 
 .song-list__open:hover {
-  color: var(--color-amber);
+  color: var(--color-brand-text);
 }
 
 .song-list__title {
@@ -221,6 +223,6 @@
 }
 
 .song-error {
-  color: var(--color-rose-soft);
+  color: var(--color-miss-text);
   line-height: 1.5;
 }

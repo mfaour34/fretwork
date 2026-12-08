@@ -193,7 +193,7 @@ export function OneMinuteScreen() {
                 cy="150"
                 r="136"
                 fill="none"
-                stroke="var(--color-amber)"
+                stroke="var(--color-brand)"
                 strokeWidth="14"
                 strokeLinecap="round"
                 strokeDasharray={RING}

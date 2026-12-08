@@ -1,81 +1,151 @@
-// Draws the app icon (build/icon.svg) into build/icon.png (512 px) and build/icon.ico
-// (16-256 px) with no packages: the shapes are drawn with signed distances, PNG is
-// written with node:zlib, and the ICO holds 32-bit bitmaps for the small sizes plus a PNG
+// Renders the app icon (build/icon.svg) into build/icon.png (512 px) and build/icon.ico
+// (16-256 px). Playwright's Chromium (a dev dependency) draws the SVG onto a canvas at each
+// size and hands back the RGBA pixels, so the icon is the drawing in icon.svg (with the two
+// dark details pixel-placed at 16-24 px, see SMALL). PNG
+// is written with node:zlib, and the ICO holds 32-bit bitmaps for the small sizes plus a PNG
 // for 256 px (the classic layout, which Windows, rcedit and NSIS all read).
 //
 // Run from the repo root after changing the icon:  node build/make-icon.mjs
+// (It needs Playwright's Chromium: npx playwright install chromium.)
 
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
+import { chromium } from 'playwright';
 
 const OUT = dirname(fileURLToPath(import.meta.url));
-const MASTER = 512; // icon.svg's viewBox
+const MASTER = 512;
+const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 
-const GROUND = [0x10, 0x12, 0x17]; // --color-ground
-const BORDER = [0x2a, 0x2f, 0x3b]; // --color-line-strong
-const AMBER = [0xf5, 0xb5, 0x44]; // --color-amber
+// At 16-24 px the dark sound hole (r 1.55) and bridge (1.1 wide) fall between pixels and
+// come out as grey smudges. For those sizes the two dark details are swapped for hand-placed
+// ones in pixel units, at the same spots: the hole on the pixel grid, the bridge as whole
+// diagonal pixels. The tile and the cream guitar are still icon.svg's own shapes.
+const DARK = '#3D2C20';
+const DARK_DETAIL = new RegExp(`\\s*<(?:circle|path)\\b[^>]*"${DARK}"[^>]*/>`, 'gi');
+const SMALL = {
+  16: {
+    hole: { x: 6, y: 8, size: 2 },
+    bridge: [
+      [4, 10],
+      [5, 11],
+    ],
+  },
+  20: {
+    hole: { cx: 9, cy: 11, r: 1.35 },
+    bridge: [
+      [5, 12],
+      [6, 13],
+      [7, 14],
+    ],
+  },
+  24: {
+    hole: { cx: 10.5, cy: 13.5, r: 1.55 },
+    bridge: [
+      [6, 15],
+      [7, 16],
+      [8, 17],
+    ],
+  },
+};
 
-// The header logo (24-unit viewBox) placed as in icon.svg: translate(49 31) scale(18).
-const SCALE = 18;
-const at = (x, y) => [49 + x * SCALE, 31 + y * SCALE];
-const SEGMENTS = [
-  [at(14, 4), at(20, 10)],
-  [at(17, 7), at(8, 16)],
-];
-const CIRCLE = { c: at(7, 17), r: 4 * SCALE };
-const STROKE_HALF = 1 * SCALE;
-
-function segmentDistance(px, py, [[ax, ay], [bx, by]]) {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-/** Signed distance to the rounded square (negative inside). */
-function boxDistance(px, py) {
-  const half = 252;
-  const radius = 108;
-  const qx = Math.abs(px - 256) - (half - radius);
-  const qy = Math.abs(py - 256) - (half - radius);
-  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
-}
-
-/** How much of a pixel of width `unit` lies inside `distance <= edge`. */
-function cover(distance, edge, unit) {
-  return Math.max(0, Math.min(1, (edge - distance) / unit + 0.5));
-}
-
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-
-/** RGBA pixels, top row first. */
-function render(size) {
-  const unit = MASTER / size;
-  // Keep the glyph's stroke at least 1.5 px wide at the smallest sizes.
-  const strokeHalf = Math.max(STROKE_HALF, 0.75 * unit);
-  const pixels = Buffer.alloc(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const px = (x + 0.5) * unit;
-      const py = (y + 0.5) * unit;
-      const box = boxDistance(px, py);
-      const alpha = cover(box, 4, unit);
-      let rgb = mix(GROUND, BORDER, cover(Math.abs(box), 4, unit));
-      const glyph = Math.min(
-        ...SEGMENTS.map((s) => segmentDistance(px, py, s)),
-        Math.abs(Math.hypot(px - CIRCLE.c[0], py - CIRCLE.c[1]) - CIRCLE.r),
-      );
-      rgb = mix(rgb, AMBER, cover(glyph, strokeHalf, unit));
-      const i = (y * size + x) * 4;
-      pixels[i] = Math.round(rgb[0]);
-      pixels[i + 1] = Math.round(rgb[1]);
-      pixels[i + 2] = Math.round(rgb[2]);
-      pixels[i + 3] = Math.round(alpha * 255);
-    }
+/** icon.svg as drawn at `size` px: the file itself, or the hand-tuned variant above. */
+function svgFor(svg, size) {
+  const tuned = SMALL[size];
+  if (!tuned) return svg;
+  const plain = svg.replace(DARK_DETAIL, '');
+  if ((svg.match(DARK_DETAIL) ?? []).length !== 2) {
+    throw new Error(`icon.svg changed: expected 2 ${DARK} details to retune for small sizes`);
   }
-  return pixels;
+  const { hole, bridge } = tuned;
+  const pixels = [
+    ...bridge,
+    ...(hole.size
+      ? Array.from({ length: hole.size ** 2 }, (_, i) => [
+          hole.x + (i % hole.size),
+          hole.y + Math.floor(i / hole.size),
+        ])
+      : []),
+  ];
+  const detail =
+    `<g fill="${DARK}" transform="scale(${24 / size})">` +
+    (hole.r ? `<circle cx="${hole.cx}" cy="${hole.cy}" r="${hole.r}" />` : '') +
+    `<g shape-rendering="crispEdges">` +
+    pixels.map(([x, y]) => `<rect x="${x}" y="${y}" width="1" height="1" />`).join('') +
+    `</g></g>`;
+  return plain.replace('</svg>', `${detail}</svg>`);
+}
+
+/**
+ * Playwright's own Chromium, or, when that revision has not been downloaded, the newest
+ * Chromium another Playwright version left in the shared browser cache. Any recent build
+ * draws an SVG the same way.
+ */
+async function launchChromium() {
+  try {
+    return await chromium.launch();
+  } catch (error) {
+    const cache =
+      process.env.PLAYWRIGHT_BROWSERS_PATH ??
+      (process.platform === 'win32'
+        ? join(process.env.LOCALAPPDATA ?? homedir(), 'ms-playwright')
+        : process.platform === 'darwin'
+          ? join(homedir(), 'Library', 'Caches', 'ms-playwright')
+          : join(homedir(), '.cache', 'ms-playwright'));
+    const executable = existsSync(cache)
+      ? readdirSync(cache)
+          .filter((name) => /^chromium(_headless_shell)?-\d+$/.test(name))
+          .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
+          .flatMap((name) =>
+            [
+              'chrome-headless-shell-linux64/chrome-headless-shell',
+              'chrome-headless-shell-win64/chrome-headless-shell.exe',
+              'chrome-linux64/chrome',
+              'chrome-linux/chrome',
+              'chrome-win64/chrome.exe',
+              'chrome-win/chrome.exe',
+            ].map((file) => join(cache, name, file)),
+          )
+          .find((file) => existsSync(file))
+      : undefined;
+    if (!executable) throw error;
+    console.log(`Playwright's Chromium is not installed; using ${executable}`);
+    return chromium.launch({ executablePath: executable });
+  }
+}
+
+/** RGBA pixels (top row first, not premultiplied) for icon.svg drawn at each size. */
+async function renderAll(svg, sizes) {
+  const browser = await launchChromium();
+  try {
+    const page = await browser.newPage();
+    const jobs = sizes.map((size) => ({
+      size,
+      url: `data:image/svg+xml;base64,${Buffer.from(svgFor(svg, size)).toString('base64')}`,
+    }));
+    const images = await page.evaluate(async (jobs) => {
+      const { document, Image } = globalThis; // this function runs in the page
+      const drawn = [];
+      for (const { size, url } of jobs) {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const context = canvas.getContext('2d');
+        // An SVG image is drawn as vectors at the target size, not scaled from a bitmap.
+        context.drawImage(image, 0, 0, size, size);
+        drawn.push(Array.from(context.getImageData(0, 0, size, size).data));
+      }
+      return drawn;
+    }, jobs);
+    return new Map(sizes.map((size, i) => [size, Buffer.from(images[i])]));
+  } finally {
+    await browser.close();
+  }
 }
 
 function pngChunk(type, data) {
@@ -130,11 +200,11 @@ function encodeIcoBitmap(size, rgba) {
   return Buffer.concat([header, pixels, Buffer.alloc(maskRow * size)]);
 }
 
-function encodeIco(sizes) {
-  const images = sizes.map((size) => {
-    const rgba = render(size);
-    return { size, data: size >= 256 ? encodePng(size, rgba) : encodeIcoBitmap(size, rgba) };
-  });
+function encodeIco(rendered) {
+  const images = [...rendered].map(([size, rgba]) => ({
+    size,
+    data: size >= 256 ? encodePng(size, rgba) : encodeIcoBitmap(size, rgba),
+  }));
   const header = Buffer.alloc(6 + 16 * images.length);
   header.writeUInt16LE(0, 0);
   header.writeUInt16LE(1, 2); // icon
@@ -153,6 +223,11 @@ function encodeIco(sizes) {
   return Buffer.concat([header, ...images.map((image) => image.data)]);
 }
 
-writeFileSync(join(OUT, 'icon.png'), encodePng(MASTER, render(MASTER)));
-writeFileSync(join(OUT, 'icon.ico'), encodeIco([16, 20, 24, 32, 40, 48, 64, 128, 256]));
+const svg = readFileSync(join(OUT, 'icon.svg'), 'utf8');
+const rendered = await renderAll(svg, [MASTER, ...ICO_SIZES]);
+writeFileSync(join(OUT, 'icon.png'), encodePng(MASTER, rendered.get(MASTER)));
+writeFileSync(
+  join(OUT, 'icon.ico'),
+  encodeIco(new Map(ICO_SIZES.map((size) => [size, rendered.get(size)]))),
+);
 console.log('Wrote build/icon.png and build/icon.ico');

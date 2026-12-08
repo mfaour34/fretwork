@@ -1,6 +1,6 @@
-// M5 accessibility: the design tokens' text and focus colours meet WCAG AA contrast on the
-// grounds they are used on (4.5:1 for text, 3:1 for large text and for focus rings, chart
-// marks and other non-text parts).
+// M5 accessibility, Calm theme: the design tokens' text and focus colours meet WCAG AA
+// contrast on the grounds they are used on (4.5:1 for text, 3:1 for large text and for
+// focus rings, chart marks and other non-text parts).
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,7 +30,17 @@ function contrast(a: string, b: string): number {
 const TEXT = 4.5;
 const LARGE_OR_UI = 3;
 
-const GROUNDS = ['ground', 'surface', 'surface-sunken', 'surface-raised'];
+/** Every ground text sits on: the page, cards, sunken areas and the tinted panels. */
+const GROUNDS = [
+  'ground',
+  'surface',
+  'surface-sunken',
+  'surface-raised',
+  'peach',
+  'sage',
+  'brand-ground',
+  'good-ground',
+];
 
 /** [foreground, background, minimum]: every text colour on every ground it can sit on. */
 const PAIRS: [string, string, number][] = [
@@ -39,26 +49,34 @@ const PAIRS: [string, string, number][] = [
     'text-soft',
     'muted',
     'dim',
-    'amber',
-    'amber-soft',
-    'amber-hover',
-    'cyan',
-    'rose',
-    'rose-soft',
+    'brand-text',
+    'brand-ink',
+    'good-text',
+    'miss',
+    'miss-text',
   ].flatMap((fg) => GROUNDS.map((bg): [string, string, number] => [fg, bg, TEXT])),
-  ['amber-text', 'amber-ground', TEXT],
-  ['amber-text', 'surface', TEXT],
-  ['amber-soft', 'amber-ground', TEXT],
-  ['text', 'amber-ground', TEXT],
-  ['cyan-text', 'cyan-ground', TEXT],
-  ['cyan', 'cyan-ground', TEXT],
-  ['text', 'cyan-ground', TEXT],
-  ['on-amber', 'amber', TEXT],
-  ['on-amber', 'amber-hover', TEXT],
-  ['on-amber', 'amber-soft', TEXT],
-  // Non-text: the focus ring and chart marks.
-  ...GROUNDS.map((bg): [string, string, number] => ['amber', bg, LARGE_OR_UI]),
-  ['cyan', 'surface', LARGE_OR_UI],
+  ['miss-text', 'miss-ground', TEXT],
+  ['text', 'miss-ground', TEXT],
+  // Text on fills: the orange buttons and cards, the finger dots, the board.
+  ['on-brand', 'brand', TEXT],
+  ['on-brand', 'brand-hover', TEXT],
+  ['on-finger', 'finger', TEXT],
+  ['on-finger', 'text', TEXT],
+  ['text-soft', 'wood', TEXT],
+  // Non-text: the focus ring on every ground and (dark) on the orange cards, ticks on green,
+  // chart marks, hit and miss marks, and the dots and strings on the board.
+  ...GROUNDS.map((bg): [string, string, number] => ['brand-text', bg, LARGE_OR_UI]),
+  ['text', 'brand', LARGE_OR_UI],
+  ['on-good', 'good', LARGE_OR_UI],
+  ['good', 'surface', LARGE_OR_UI],
+  ['good', 'ground', LARGE_OR_UI],
+  ['good', 'brand-ground', LARGE_OR_UI],
+  ['miss', 'surface', LARGE_OR_UI],
+  ['miss', 'good-ground', LARGE_OR_UI],
+  ['finger', 'wood', LARGE_OR_UI],
+  ['string', 'wood', LARGE_OR_UI],
+  ['good', 'wood', LARGE_OR_UI],
+  ['miss', 'wood', LARGE_OR_UI],
 ];
 
 /** `fg` at `alpha` over `bg` (an element with opacity), as a hex colour. */
@@ -73,29 +91,18 @@ function blend(fg: string, bg: string, alpha: number): string {
     .join('')}`;
 }
 
-/** Colours written directly in the stylesheets (not tokens), on their grounds. */
-const LITERALS: [string, string, string, number][] = [
-  ['heard pick chip (songs.css)', '#7fa9b3', token('cyan-ground'), TEXT],
-  ['bar tile, played (songs.css)', '#7fa9b3', token('surface-sunken'), TEXT],
+/** Text drawn at less than full opacity (the element and its ground fade together). */
+const FADED: [string, string, string, number][] = [
   [
     'chord lane, past (practice.css, 80%)',
-    blend('#7fa9b3', token('surface-sunken'), 0.8),
-    token('surface-sunken'),
+    blend(token('good-text'), token('surface'), 0.8),
+    token('surface'),
     LARGE_OR_UI,
-  ],
-  ['result bar, needs work (songs.css)', '#ffc2cc', token('ground'), TEXT],
-  ['tick on cyan (practice.css)', '#0e2a30', token('cyan'), LARGE_OR_UI],
-  ['mic banner (songs.css)', '#d5e4ee', '#1b2530', TEXT],
-  [
-    'locked song row (80%)',
-    blend(token('muted'), token('surface-sunken'), 0.8),
-    token('surface-sunken'),
-    TEXT,
   ],
 ];
 
-describe('stylesheet colours: contrast (WCAG AA)', () => {
-  it.each(LITERALS)('%s', (_name, fg, bg, min) => {
+describe('faded text: contrast (WCAG AA)', () => {
+  it.each(FADED)('%s', (_name, fg, bg, min) => {
     expect(contrast(fg, bg)).toBeGreaterThanOrEqual(min);
   });
 });
@@ -108,5 +115,11 @@ describe('design tokens: contrast (WCAG AA)', () => {
 
   it.each(PAIRS)('%s on %s is at least %s:1', (fg, bg, min) => {
     expect(contrast(token(fg), token(bg))).toBeGreaterThanOrEqual(min);
+  });
+
+  // Product rule: a hit and a miss differ in lightness as well as hue and shape (filled
+  // green vs hollow rose with an X or "?").
+  it('hit and miss differ in lightness', () => {
+    expect(contrast(token('good'), token('miss'))).toBeGreaterThanOrEqual(1.4);
   });
 });

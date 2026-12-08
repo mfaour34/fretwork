@@ -203,7 +203,7 @@ function SongPractice({
   const soundButton = useRef<HTMLButtonElement>(null);
   const closeSound = useCallback(() => setSoundOpen(false), []);
   useEscape(soundOpen, closeSound, soundButton);
-  const [metronomeOn, setMetronomeOn] = useState(true);
+  const [metronomeOn, setMetronomeOn] = useState(false); // Off by default: the band and the guitar keep time (owner, 0.2.0).
   const [countIn, setCountIn] = useState(true);
   const profileInput = inputManager.savedProfile;
   const micSpeakers = status.kind === 'mic' && profileInput?.output === 'speakers';
@@ -877,12 +877,12 @@ function SongPractice({
                     strings={c.strings}
                     tone={
                       c.state === 'now'
-                        ? 'var(--color-amber)'
+                        ? 'var(--color-brand)'
                         : c.state === 'done'
-                          ? 'var(--color-cyan)'
+                          ? 'var(--color-good)'
                           : c.state === 'missed'
-                            ? 'var(--color-rose)'
-                            : 'var(--color-text)'
+                            ? 'var(--color-miss)'
+                            : 'var(--color-string)'
                     }
                   />
                   <span>{c.label}</span>

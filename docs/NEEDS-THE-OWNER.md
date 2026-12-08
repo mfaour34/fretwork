@@ -7,7 +7,7 @@ Tell us what went wrong in plain words ("it said I missed the thin string but it
 ## 1. Install (10 minutes)
 
 1. Download the installer:
-   - Open GitHub → mfaour34/guitar-app → Actions → "Release (Windows installer)".
+   - Open GitHub → mfaour34/fretwork → Actions → "Release (Windows installer)".
    - Open the newest run (tag `m5-validated`) and download `Fretwork-Setup-win-x64-…` (about 120 MB). Unzip it.
 2. Run `Fretwork-Setup-….exe` on each PC.
    - Windows will warn because the app isn't signed: click **More info**, then **Run anyway**.

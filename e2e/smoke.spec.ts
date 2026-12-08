@@ -73,7 +73,7 @@ test('opens Home, goes to Chords and switches player', async () => {
 
   // Fonts come from the app bundle.
   const fontFaces = await page.evaluate(async () => [
-    (await document.fonts.load('600 36px "Space Grotesk"')).length,
+    (await document.fonts.load('800 36px "Nunito"')).length,
     (await document.fonts.load('400 15px "Inter"')).length,
   ]);
   expect(fontFaces.every((n) => n > 0)).toBe(true);

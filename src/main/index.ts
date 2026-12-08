@@ -53,7 +53,7 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: 'Fretwork',
-    backgroundColor: '#101217',
+    backgroundColor: '#FFF6EC',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

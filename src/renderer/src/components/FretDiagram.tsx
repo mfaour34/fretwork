@@ -1,7 +1,7 @@
 // A finger diagram for songs (design/Play.dc.html): the same picture as the chord box (the
 // thickest string on the left, the nut at the top, a dot with the finger number for each
 // fretted string, ○ open, × not played), for any shape a song uses, with the string to pick
-// now highlighted in amber, named under the box, and marked "Pick ▲". One note on its own
+// now highlighted in orange, named under the box, and marked "Pick ▲". One note on its own
 // is the same picture with a single dot. Never tab: no numbers on lines.
 
 import { baseFret } from '../music/chords';
@@ -16,8 +16,8 @@ export interface FretDiagramProps {
   label: string;
 }
 
-const AMBER = 'var(--color-amber)';
-const CYAN = 'var(--color-cyan)';
+const BRAND = 'var(--color-brand)';
+const FINGER = 'var(--color-finger)';
 const STRING_W_LARGE = [5, 4, 3.5, 3, 2.5, 2];
 const STRING_W_SMALL = [3, 2.5, 2, 2, 1.5, 1.5];
 
@@ -44,17 +44,25 @@ export function FretDiagram({ shape, pick = null, size = 'large', label }: FretD
     >
       {large &&
         [1, 2, 3, 4].map((k) => (
-          <text key={k} x={10} y={top + (k - 0.5) * rowH + 4} className="fret-diagram__fretnum">
+          <text key={k} x={2} y={top + (k - 0.5) * rowH + 4} className="fret-diagram__fretnum">
             {base + k - 1}
           </text>
         ))}
+      <rect
+        x={left - (large ? 24 : 10)}
+        y={top - (large ? 8 : 5)}
+        width={gap * 5 + (large ? 48 : 20)}
+        height={rowH * 4 + (large ? 14 : 9)}
+        rx={large ? 12 : 6}
+        fill="var(--color-wood)"
+      />
       <rect
         x={left}
         y={base > 1 ? top - 1 : top - (large ? 8 : 5)}
         width={gap * 5}
         height={base > 1 ? 2 : large ? 8 : 5}
         rx={2}
-        fill={base > 1 ? 'var(--color-line-faint)' : 'var(--color-text-soft)'}
+        fill={base > 1 ? 'var(--color-fret)' : 'var(--color-text)'}
       />
       {[1, 2, 3, 4].map((k) => (
         <rect
@@ -63,7 +71,7 @@ export function FretDiagram({ shape, pick = null, size = 'large', label }: FretD
           y={top + k * rowH}
           width={gap * 5}
           height={large ? 2 : 1}
-          fill="var(--color-line-faint)"
+          fill="var(--color-fret)"
         />
       ))}
       {shape.frets.map((f, i) => {
@@ -76,7 +84,9 @@ export function FretDiagram({ shape, pick = null, size = 'large', label }: FretD
             width={w}
             height={rowH * 4}
             rx={1}
-            fill={i === pick ? AMBER : f === null ? 'var(--color-line-muted)' : '#7FA9B3'}
+            fill={
+              i === pick ? BRAND : f === null ? 'var(--color-string-off)' : 'var(--color-string)'
+            }
           />
         );
       })}
@@ -89,7 +99,13 @@ export function FretDiagram({ shape, pick = null, size = 'large', label }: FretD
             y={top - (large ? 16 : 7)}
             textAnchor="middle"
             className="fret-diagram__mark"
-            fill={f === null ? 'var(--color-dim)' : i === pick ? AMBER : CYAN}
+            fill={
+              f === null
+                ? 'var(--color-dim)'
+                : i === pick
+                  ? 'var(--color-brand-text)'
+                  : 'var(--color-text-soft)'
+            }
           >
             {mark}
           </text>
@@ -106,8 +122,8 @@ export function FretDiagram({ shape, pick = null, size = 'large', label }: FretD
               cx={sx(i)}
               cy={y}
               r={r - 1.5}
-              fill={large ? CYAN : '#7FA9B3'}
-              stroke={i === pick ? AMBER : large ? CYAN : '#7FA9B3'}
+              fill={FINGER}
+              stroke={i === pick ? BRAND : FINGER}
               strokeWidth={3}
             />
             {finger ? (
@@ -116,7 +132,7 @@ export function FretDiagram({ shape, pick = null, size = 'large', label }: FretD
                 y={y + (large ? 6 : 4)}
                 textAnchor="middle"
                 className="fret-diagram__finger"
-                fill="#0E2A30"
+                fill="var(--color-on-finger)"
               >
                 {finger}
               </text>
@@ -145,7 +161,7 @@ export function FretDiagram({ shape, pick = null, size = 'large', label }: FretD
             width={60}
             height={24}
             rx={12}
-            fill={AMBER}
+            fill={BRAND}
           />
           <text
             x={sx(pick)}
@@ -179,7 +195,7 @@ export function StringsPicture({ strings, tone }: { strings: number[]; tone: str
             width={w}
             height={30}
             rx={1}
-            fill={on ? tone : 'var(--color-line-muted)'}
+            fill={on ? tone : 'var(--color-line-control)'}
           />
         );
       })}

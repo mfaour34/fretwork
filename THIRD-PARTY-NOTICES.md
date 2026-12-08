@@ -13,7 +13,7 @@ Fretwork is licensed under the GNU General Public License v3.0 (see `LICENSE`).
 | SONiVOX sound bank (`sonivox.sf2`, bundled with alphaTab) | Apache-2.0 | The fallback sound bank, used only if GeneralUser GS can't be loaded. Copyright (c) 2004-2006 Sonic Network Inc. |
 | [pitchy](https://github.com/ianprime0509/pitchy) | MIT | Pitch detection for single notes. |
 | [tonal](https://github.com/tonaljs/tonal) | MIT | Chord names and note spelling. |
-| [Inter](https://rsms.me/inter/) and [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (via @fontsource) | SIL OFL 1.1 | Bundled, so nothing loads from the internet. |
+| [Inter](https://rsms.me/inter/) and [Nunito](https://github.com/googlefonts/nunito) (via @fontsource) | SIL OFL 1.1 | Bundled, so nothing loads from the internet. |
 
 ## Test files
 

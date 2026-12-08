@@ -1,6 +1,6 @@
 import { hrefFor } from '../app/routes';
 import { LESSONS } from '../music/songs';
-import { dayPlan, planIntro } from '../practice/day-plan';
+import { type PlanStep, dayPlan, planIntro } from '../practice/day-plan';
 import { minutesToday } from '../practice/practice-log';
 import { pathView } from '../practice/path';
 import { emptyProgress, todaysPlan } from '../practice/progress';
@@ -17,6 +17,20 @@ function inputDetail(status: InputStatus): string {
   if (status.kind === 'usb-amp') return 'Using the amp over USB';
   if (status.kind === 'mic') return 'Using the microphone';
   return 'Choose the amp or a microphone';
+}
+
+/** The orange card's line: "8 min, then a 1-minute test" (and a song when one is ready). */
+function focusMeta(steps: readonly PlanStep[]): string {
+  const drill = steps.find((s) => s.kind === 'drill');
+  const minute = steps.find((s) => s.kind === 'one-minute');
+  const song = steps.find((s) => s.kind === 'song');
+  const parts: string[] = [];
+  if (drill) parts.push(`${drill.minutes} min`);
+  if (minute)
+    parts.push(minute.minutes === 1 ? 'a 1-minute test' : `${minute.minutes} one-minute tests`);
+  let text = parts.join(', then ');
+  if (song) text += `, then ${song.minutes} min of a song`;
+  return text;
 }
 
 export function HomeScreen() {
@@ -54,6 +68,18 @@ export function HomeScreen() {
         <PathLine view={path} />
 
         <section className="plan" aria-label="Today's practice">
+          <div className="plan__hero">
+            <span className="plan__eyebrow">Today's focus</span>
+            <p className="plan__focus">{today.title}</p>
+            <p className="plan__meta">{focusMeta(steps)}</p>
+            <p className="plan__reason" data-testid="plan-reason">
+              Why these chords: {today.reason}
+            </p>
+            <a href={steps[0]!.href} className="start-button">
+              <PlayIcon />
+              Start practice
+            </a>
+          </div>
           <ol className="plan__steps">
             {steps.map((step, i) => (
               <li key={step.title} className="plan__step" data-current={i === 0}>
@@ -67,14 +93,7 @@ export function HomeScreen() {
               </li>
             ))}
           </ol>
-          <p className="plan__later" data-testid="plan-reason">
-            Why these chords: {today.reason}
-          </p>
           {plan.later && <p className="plan__later">{plan.later}</p>}
-          <a href={steps[0]!.href} className="start-button">
-            <PlayIcon />
-            Start practice
-          </a>
         </section>
 
         <div className="tiles">

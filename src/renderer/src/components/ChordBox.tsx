@@ -1,7 +1,7 @@
 // The finger diagram ("Put your fingers here"), as in ChordDrill.dc.html and
 // OneMinute.dc.html: strings top to bottom from the nut, the thickest string on the left,
 // a dot with the finger number for each fretted string, ○ for open and × for unplayed
-// strings, and each string's state after a strum (cyan heard, rose "?" not heard, rose "!"
+// strings, and each string's state after a strum (green heard, rose "?" not heard, rose "!"
 // extra). Shapes that don't start at the nut show their starting fret.
 
 import type { StringView } from '../practice/drill';
@@ -19,8 +19,9 @@ export interface ChordBoxProps {
   note?: string;
 }
 
-const CYAN = 'var(--color-cyan)';
-const ROSE = 'var(--color-rose)';
+const GOOD = 'var(--color-good)';
+const MISS = 'var(--color-miss)';
+const FINGER = 'var(--color-finger)';
 
 export function ChordBox({
   chord,
@@ -73,10 +74,19 @@ export function ChordBox({
       {/* Fret numbers on the left (large only) */}
       {large &&
         [1, 2, 3, 4].map((k) => (
-          <text key={k} x={8} y={top + (k - 0.5) * fretGap + 4} className="chord-box__fretnum">
+          <text key={k} x={1} y={top + (k - 0.5) * fretGap + 4} className="chord-box__fretnum">
             {base + k - 1}
           </text>
         ))}
+      {/* A light wood board behind the strings */}
+      <rect
+        x={left - (large ? 18 : 16)}
+        y={top - 5}
+        width={gap * 5 + (large ? 36 : 32)}
+        height={fretGap * 4 + 11}
+        rx={large ? 12 : 10}
+        fill="var(--color-wood)"
+      />
       {/* Nut, or a plain line when the shape starts higher up */}
       <rect
         x={left}
@@ -84,7 +94,7 @@ export function ChordBox({
         width={gap * 5}
         height={base > 1 ? 2 : 7}
         rx={2}
-        fill={base > 1 ? 'var(--color-line-faint)' : 'var(--color-text)'}
+        fill={base > 1 ? 'var(--color-fret)' : 'var(--color-text)'}
       />
       {[1, 2, 3, 4].map((k) => (
         <rect
@@ -93,7 +103,7 @@ export function ChordBox({
           y={top + k * fretGap}
           width={gap * 5}
           height={2}
-          fill="var(--color-line-faint)"
+          fill="var(--color-fret)"
         />
       ))}
       {c.frets.map((f, i) => {
@@ -107,12 +117,12 @@ export function ChordBox({
             height={fretGap * 4}
             fill={
               bad(v)
-                ? ROSE
+                ? MISS
                 : v === 'ok'
-                  ? '#7FA9B3'
+                  ? GOOD
                   : f === null
-                    ? 'var(--color-line-strong)'
-                    : '#5A6172'
+                    ? 'var(--color-string-off)'
+                    : 'var(--color-string)'
             }
           />
         );
@@ -123,12 +133,12 @@ export function ChordBox({
         const mark =
           v === 'miss' ? '?' : v === 'extra' ? '!' : f === null ? '×' : f === 0 ? '○' : '';
         const color = bad(v)
-          ? ROSE
+          ? MISS
           : f === null
             ? 'var(--color-dim)'
             : v === 'ok'
-              ? CYAN
-              : 'var(--color-muted)';
+              ? 'var(--color-good-text)'
+              : 'var(--color-text-soft)';
         return mark ? (
           <text
             key={i}
@@ -156,8 +166,8 @@ export function ChordBox({
               cx={sx(i)}
               cy={y}
               r={r - 1.5}
-              fill={miss ? 'var(--color-ground)' : guide ? 'var(--color-amber)' : CYAN}
-              stroke={miss ? ROSE : guide ? '#FFE2A8' : CYAN}
+              fill={miss ? 'var(--color-surface)' : guide ? 'var(--color-text)' : FINGER}
+              stroke={miss ? MISS : guide ? 'var(--color-brand)' : FINGER}
               strokeWidth={3}
             />
             <text
@@ -165,7 +175,7 @@ export function ChordBox({
               y={y + 5}
               textAnchor="middle"
               className="chord-box__finger"
-              fill={miss ? 'var(--color-rose-soft)' : guide ? 'var(--color-on-amber)' : '#0E2A30'}
+              fill={miss ? 'var(--color-miss-text)' : 'var(--color-on-finger)'}
             >
               {c.fingers[i]}
             </text>
