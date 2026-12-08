@@ -1,7 +1,7 @@
 {
   "name": "fretwork",
   "productName": "Fretwork",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "A desktop app that teaches two beginners guitar: chords first, then songs.",
   "author": "Fretwork",
